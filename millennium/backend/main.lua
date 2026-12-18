@@ -3,7 +3,7 @@ local millennium = require("millennium")
 
 require("rpc_functions")
 
-local DEFAULT_CATALOG_URL = "https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json"
+local DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json"
 local frontend_loaded = false
 
 local function ensure_default(key, value)

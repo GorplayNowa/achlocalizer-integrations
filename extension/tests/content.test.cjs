@@ -25,7 +25,7 @@ async function main() {
   assert.ok(entry);
   assert.strictEqual(await core.sha256Hex(translationText), entry.sha256);
 
-  const base = "https://achlocalizer.github.io/achlocalizer-catalog/v1/";
+  const base = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/";
   const files = {
     [base + "index.json"]: indexText,
     [base + entry.path]: translationText,

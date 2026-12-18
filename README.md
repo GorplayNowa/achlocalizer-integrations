@@ -1,7 +1,7 @@
 # AchLocalizer Integrations
 
 Интеграции, которые показывают переводы достижений из общего каталога
-[achlocalizer-catalog](https://github.com/achlocalizer/achlocalizer-catalog) прямо
+[achlocalizer-catalog](https://github.com/GorplayNowa/achlocalizer-catalog) (Pages: <https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json>) прямо
 в интерфейсе, не изменяя файлы Steam.
 
 ```

@@ -1,7 +1,7 @@
 /* Pure catalog helpers for the AchLocalizer Millennium plugin. */
 
 export const DEFAULT_CATALOG_URL =
-  "https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json";
+  "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json";
 export const CATALOG_FORMAT = "achlocalizer-catalog";
 export const TRANSLATION_FORMAT = "achlocalizer-translation";
 

@@ -41,7 +41,7 @@ python extension/tools/build_targets.py
 - включение/выключение;
 - язык перевода (по умолчанию русский);
 - адрес `index.json` каталога (по умолчанию
-  `https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json`);
+  `https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json`);
 - частота обновления каталога;
 - очистка кэша.
 

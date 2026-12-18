@@ -3,9 +3,9 @@
   "use strict";
 
   const api = globalThis.browser ?? globalThis.chrome;
-  const DEFAULT_URL = "https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json";
+  const DEFAULT_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json";
   const ALLOWED_BY_MANIFEST = new Set([
-    "https://achlocalizer.github.io",
+    "https://gorplaynowa.github.io",
     "https://cdn.jsdelivr.net",
     "https://raw.githubusercontent.com",
   ]);

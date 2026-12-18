@@ -9,7 +9,7 @@ api.runtime.onInstalled.addListener(() => {
           enabled: true,
           language: "russian",
           catalogUrl:
-            "https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json",
+            "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json",
           cacheTtlMinutes: 360,
         },
       });

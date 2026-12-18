@@ -5,7 +5,7 @@
   "use strict";
 
   const DEFAULT_CATALOG_URL =
-    "https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json";
+    "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json";
   const DEFAULT_SETTINGS = {
     enabled: true,
     language: "russian",

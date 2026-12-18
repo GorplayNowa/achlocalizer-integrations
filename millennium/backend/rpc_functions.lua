@@ -3,7 +3,7 @@ local millennium = require("millennium")
 local http = require("http")
 local cjson = require("json")
 
-local DEFAULT_CATALOG_URL = "https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json"
+local DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json"
 
 local function config_value(key)
     local value = millennium.config.get(key)

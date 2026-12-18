@@ -34,7 +34,7 @@ assert.strictEqual(translation.LOST_AT_SEA.description, "Попробуйте п
 
 assert.strictEqual(
   resolveCatalogUrl(DEFAULT_CATALOG_URL, "", entry.path),
-  "https://achlocalizer.github.io/achlocalizer-catalog/v1/games/925950/russian.json"
+  "https://gorplaynowa.github.io/achlocalizer-catalog/v1/games/925950/russian.json"
 );
 assert.strictEqual(
   resolveCatalogUrl(DEFAULT_CATALOG_URL, "https://cdn.test/cat/", entry.path),
