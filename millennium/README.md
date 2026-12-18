@@ -38,6 +38,19 @@ Steam** (страница достижений игры и другие мест
 Изменения языка или адреса каталога применяются после повторного открытия страницы
 достижений (Steam кэширует разобранную схему).
 
+## Живая проверка (2026-12-18)
+
+Плагин установлен в Millennium 3.7.0 (`output_path = "auto"` →
+`Steam\millennium\plugins\org.achlocalizer.steam-achievements.star`, включён в
+`config.json`) и проверен на живом клиенте Steam (запуск `steam.exe -dev`, управление через
+CDP `http://127.0.0.1:8080`): в SharedJSContext загрузился `[AchLocalizer] Загружено переводов: 1
+(russian)`, на странице Here Comes Niko! в библиотеке отобразились русские названия и описания
+(«Безнадёжный романтик — Найдите всех лягушек-красавцев.», «Потерялся в море — Попробуйте покинуть
+остров.»). Для проверки каталог подавался локальным HTTP-сервером (`--catalog-url`/`catalogUrl` в
+конфиге плагина); после публикации каталога на GitHub Pages используется публичный URL.
+Патч проверен на реальном `chunk~5ad53110ba.js`: оба парсера (`tkt` и `GZn`) обёрнуты, пропатченный
+чанк проходит `node --check`.
+
 ## Сборка и установка
 
 ```powershell
@@ -46,14 +59,9 @@ npm install
 npm run build          # пакет плагина в файл dist/ (output_path = "dist" в millennium.toml)
 ```
 
-Для автоматической установки в Millennium замените в `millennium.toml`:
-
-```toml
-[compiler]
-output_path = "auto"
-```
-
-и выполните `npm run build` — Starlight сам установит плагин в Millennium; включите
+В репозитории уже установлено `output_path = "auto"`: `npm run build` собирает и устанавливает
+плагин в Millennium (`Steam\millennium\plugins\org.achlocalizer.steam-achievements.star`); при
+необходимости локальной сборки без установки задайте `output_path = "dist"`. Включите
 **AchLocalizer — Steam Achievement Translations** в настройках Millennium. Для
 разработки с горячей перезагрузкой: `npm run dev`.
 
