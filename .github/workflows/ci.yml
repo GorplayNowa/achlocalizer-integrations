@@ -11,6 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout catalog for contract tests
+        uses: actions/checkout@v4
+        with:
+          repository: GorplayNowa/achlocalizer-catalog
+          ref: release
+          path: _catalog
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -62,7 +68,10 @@ jobs:
           npm run build -- -o dist/ci
           test -f dist/ci/org.achlocalizer.steam-achievements.star
       - name: Millennium plugin Node + Lua tests (mocks, no Steam)
+        env:
+          ACHLOC_CATALOG_DIR: ${{ github.workspace }}/_catalog
         run: |
           node --experimental-strip-types millennium/tests/catalog.test.mjs
           python -m pip install --quiet lupa
-          python millennium/tests/check_backend.py
+          cd millennium
+          python tests/check_backend.py

@@ -16,7 +16,10 @@ import {
 } from "../frontend/catalog.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const catalogDir = path.resolve(here, "..", "..", "..", "achlocalizer-catalog", "catalog", "v1");
+const catalogRoot = process.env.ACHLOC_CATALOG_DIR
+  ? path.resolve(process.env.ACHLOC_CATALOG_DIR)
+  : path.resolve(here, "..", "..", "..", "achlocalizer-catalog");
+const catalogDir = path.join(catalogRoot, "catalog", "v1");
 const indexPath = path.join(catalogDir, "index.json");
 if (!fs.existsSync(indexPath)) {
   console.log("catalog.test.mjs skipped: sibling achlocalizer-catalog is not available");

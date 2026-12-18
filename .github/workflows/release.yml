@@ -23,9 +23,9 @@ jobs:
         run: |
           node extension/tests/core.test.cjs
           node extension/tests/content.test.cjs
-          node --experimental-strip-types millennium/tests/catalog.test.mjs
           python -m pip install --quiet lupa
-          python millennium/tests/check_backend.py
+          cd millennium
+          python tests/check_backend.py
       - name: Build packages
         run: |
           set -e
