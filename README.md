@@ -4,6 +4,8 @@
 [achlocalizer-catalog](https://github.com/GorplayNowa/achlocalizer-catalog) (Pages: <https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json>) прямо
 в интерфейсе, не изменяя файлы Steam.
 
+**Скачать:** [GitHub Releases](https://github.com/GorplayNowa/achlocalizer-integrations/releases) — архивы расширения Chrome/Edge, Firefox и плагина Millennium. Основное приложение: [achlocalizer](https://github.com/GorplayNowa/achlocalizer/releases).
+
 ```
 extension/            расширение браузера (Manifest V3: Chrome, Edge, Firefox)
 millennium/           плагин Millennium для десктопного клиента Steam (прототип, Starlight)
@@ -14,10 +16,11 @@ shared/               общие типы и клиент каталога (по
 
 См. [extension/README.md](extension/README.md). Кратко:
 
-- страницы `steamcommunity.com/stats/<appid>` и `/profiles/<id>/stats/<appid>`;
-- перевод по `api_name` из SSR-данных страницы;
-- каталог с GitHub Pages, кэш и проверка SHA-256;
+- страницы `steamcommunity.com/achievements/<appid>`, `/stats/<appid>`, `/profiles/<id>/stats/<appid>`;
+- перевод привязан к конкретной строке достижения (DOM-row) и `api_name` из SSR-данных; одинаковые английские названия разрешаются по описанию/иконке, неоднозначные строки пропускаются;
+- каталог с GitHub Pages, проверка Ed25519-подписи официального каталога, SHA-256 и кэш;
 - настройки языка и адреса каталога.
+- **Совместимость:** каталог `achlocalizer-catalog` v1, движок AchLocalizer 1.0+, Chrome/Edge 111+ (MV3 `world: MAIN`), Firefox 128+; плагин Millennium проверен на 3.7.0 (Starlight, Millennium 3.4+).
 
 ## Плагин Millennium
 

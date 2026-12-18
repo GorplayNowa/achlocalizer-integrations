@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-integrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify extension and plugin before release
+        run: |
+          node extension/tests/core.test.cjs
+          node extension/tests/content.test.cjs
+          node --experimental-strip-types millennium/tests/catalog.test.mjs
+          python -m pip install --quiet lupa
+          python millennium/tests/check_backend.py
+      - name: Build packages
+        run: |
+          set -e
+          TAG="${{ github.ref_name }}"
+          mkdir -p release extension/dist
+          python extension/tools/build_targets.py
+          (cd extension/dist/chrome && zip -qr "../../../release/achlocalizer-extension-chrome-${TAG}.zip" .)
+          (cd extension/dist/firefox && zip -qr "../../../release/achlocalizer-extension-firefox-${TAG}.zip" .)
+          mkdir -p release/millennium
+          cp -r millennium/README.md millennium/millennium.toml release/millennium/
+          cd millennium
+          npm ci
+          npm run prepare
+          npm run typecheck
+          mkdir -p dist/release-ci
+          npm run build -- -o dist/release-ci
+          cp dist/release-ci/org.achlocalizer.steam-achievements.star ../release/millennium/
+          cd ..
+          (cd release/millennium && zip -qr "../achlocalizer-millennium-${TAG}.zip" .)
+          rm -rf release/millennium
+          cd release
+          sha256sum *.zip | sort -k2 > SHA256SUMS.txt
+          ls -l
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="${{ github.ref_name }}"
+          gh release create "$TAG" release/*.zip release/SHA256SUMS.txt \
+            --title "AchLocalizer Integrations $TAG" \
+            --notes-file RELEASE_NOTES.md \
+            --verify-tag

@@ -154,6 +154,44 @@ async function main() {
   assert.strictEqual(core.verifyIndexSignature("tampered", "AAAA"), false);
   // and a signature produced by the production public key's counterpart is tested live in CI/deploy.
 
+  // Duplicate English source titles must bind by row context, not global text replacement.
+  const dupData = {
+    appid: 1,
+    groups: [{ id: 0, achievements: [
+      { api_name: "MAIN_STORY", name: "Complete the game", description: "Finish the main story.", icon_unachieved: "a1.jpg" },
+      { api_name: "COOP_STORY", name: "Complete the game", description: "Finish the co-op story.", icon_unachieved: "b2.jpg" },
+      { api_name: "SAME_ALL", name: "Identical", description: "Same description.", icon_unachieved: "same1.jpg" },
+      { api_name: "SAME_ALL_2", name: "Identical", description: "Same description.", icon_unachieved: "same2.jpg" },
+    ] }],
+  };
+  const dupTranslation = {
+    appid: 1,
+    entries: {
+      MAIN_STORY: { title: "Пройдите игру" },
+      COOP_STORY: { title: "Завершите приключение" },
+      SAME_ALL: { title: "Одинаково 1" },
+      SAME_ALL_2: { title: "Одинаково 2" },
+    },
+  };
+  const dupRecords = core.achievementRecords(dupData, dupTranslation);
+  const mainRes = core.resolveAchievementRow({ name: "Complete the game", description: "Finish the main story.", icons: ["a1.jpg"] }, dupRecords);
+  const coopRes = core.resolveAchievementRow({ name: "Complete the game", description: "Finish the co-op story.", icons: ["b2.jpg"] }, dupRecords);
+  assert.strictEqual(mainRes.record.apiName, "MAIN_STORY");
+  assert.strictEqual(mainRes.record.translatedName, "Пройдите игру");
+  assert.strictEqual(coopRes.record.apiName, "COOP_STORY");
+  assert.strictEqual(coopRes.record.translatedName, "Завершите приключение");
+  // Without a description, icons disambiguate duplicate names.
+  const byIcon = core.resolveAchievementRow({ name: "Complete the game", description: null, icons: ["b2.jpg"] }, dupRecords);
+  assert.strictEqual(byIcon.record.apiName, "COOP_STORY");
+  // Same name and same description without distinguishing icons => ambiguous, must skip.
+  const ambiguous = core.resolveAchievementRow({ name: "Identical", description: "Same description.", icons: [] }, dupRecords);
+  assert.strictEqual(ambiguous.record, null);
+  assert.strictEqual(ambiguous.ambiguous, true);
+  // With a unique icon, even identical name+description resolves safely.
+  const byIcon2 = core.resolveAchievementRow({ name: "Identical", description: "Same description.", icons: ["same2.jpg"] }, dupRecords);
+  assert.strictEqual(byIcon2.record.apiName, "SAME_ALL_2");
+  assert.strictEqual(byIcon2.record.translatedName, "Одинаково 2");
+
   console.log("catalog-core tests: OK");
 }
 

@@ -202,6 +202,191 @@
     return { map, matched, total };
   }
 
+
+  function iconBasename(url) {
+    return String(url || "").split(/[\\/]/).pop().split("?")[0].toLowerCase();
+  }
+
+  /** Build per-achievement records with stable api_name and source/translated texts. */
+  function achievementRecords(achievementData, translation) {
+    const entries = (translation && translation.entries) || {};
+    const records = [];
+    for (const group of (achievementData && achievementData.groups) || []) {
+      for (const ach of (group && group.achievements) || []) {
+        if (!ach || !ach.api_name) continue;
+        const entry = entries[ach.api_name];
+        if (!entry) continue;
+        const icons = [ach.icon_achieved, ach.icon_unachieved]
+          .map(iconBasename)
+          .filter((name) => name && name !== "undefined");
+        records.push({
+          apiName: ach.api_name,
+          sourceName: normalizeText(ach.name),
+          sourceDescription: normalizeText(ach.description),
+          translatedName: typeof entry.title === "string" ? entry.title : "",
+          translatedDescription: typeof entry.description === "string" ? entry.description : "",
+          icons,
+        });
+      }
+    }
+    return records;
+  }
+
+  /**
+   * Resolve one DOM row (name + description + icon basenames) to exactly one
+   * achievement record.  Returns { record, ambiguous }.  If several records
+   * share the same source name/description and icons do not disambiguate,
+   * record is null and ambiguous is true: the safe fallback is to skip the row.
+   */
+  function resolveAchievementRow(rowInfo, records) {
+    const name = String(rowInfo.name || "").trim();
+    const pool = records.filter((r) => r.sourceName.trim() === name);
+    if (!pool.length) return { record: null, ambiguous: false };
+    const description = rowInfo.description == null ? null : String(rowInfo.description).trim();
+    let candidates = pool;
+    if (description !== null) {
+      const exact = pool.filter((r) => r.sourceDescription.trim() === description);
+      if (!exact.length) return { record: null, ambiguous: false };
+      candidates = exact;
+    }
+    if (candidates.length === 1) return { record: candidates[0], ambiguous: false };
+    const icons = new Set((rowInfo.icons || []).map(iconBasename).filter(Boolean));
+    if (icons.size) {
+      const byIcon = candidates.filter((r) => r.icons.some((icon) => icons.has(icon)));
+      if (byIcon.length === 1) return { record: byIcon[0], ambiguous: false };
+    }
+    if (candidates.length === pool.length && description === null && pool.length === 1) {
+      return { record: pool[0], ambiguous: false };
+    }
+    return { record: null, ambiguous: true, candidates: candidates.length };
+  }
+
+  const SKIP_TEXT_PARENTS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "CODE", "PRE"]);
+  let rowBindings = new WeakMap();
+  const reportedAmbiguousRows = new WeakSet();
+
+  function resetRowBindings() {
+    rowBindings = new WeakMap();
+  }
+
+  function textNodesIn(root, doc) {
+    const walker = doc.createTreeWalker(root, 4 /* SHOW_TEXT */, {
+      acceptNode(node) {
+        const parent = node.parentElement;
+        if (!parent) return 2;
+        if (SKIP_TEXT_PARENTS.has(parent.tagName)) return 2;
+        if (!node.nodeValue || !node.nodeValue.trim()) return 2;
+        return 1;
+      },
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    return nodes;
+  }
+
+  function replaceNodeText(node, translated) {
+    const original = node.nodeValue;
+    const match = original.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    if (!match || !translated || translated === match[2]) return false;
+    node.nodeValue = match[1] + translated + match[3];
+    return true;
+  }
+
+  function rowIcons(element) {
+    if (!element || typeof element.querySelectorAll !== "function") return [];
+    return Array.from(element.querySelectorAll("img"))
+      .map((img) => {
+        const src = (img.getAttribute && img.getAttribute("src")) || img.src || "";
+        return iconBasename(src);
+      })
+      .filter(Boolean);
+  }
+
+  /**
+   * DOM-aware translation bound to concrete achievement rows by api_name.
+   * Never performs a global text replacement: every changed text node belongs
+   * to a row resolved to a single api_name; ambiguous rows are skipped.
+   */
+  function applyAchievementTranslations(doc, achievementData, translation, log) {
+    const stats = { matched: 0, replaced: 0, ambiguous: 0, skipped: 0 };
+    const records = achievementRecords(achievementData, translation);
+    if (!records.length || !doc || !doc.body) return stats;
+    const byName = new Map();
+    for (const record of records) {
+      const key = record.sourceName.trim();
+      if (!key) continue;
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(record);
+    }
+    const nodes = textNodesIn(doc.body, doc);
+    for (const node of nodes) {
+      const text = node.nodeValue.trim();
+      const pool = byName.get(text);
+      if (!pool) continue;
+      const parent = node.parentElement;
+      if (!parent) continue;
+      const descSet = new Set(pool.map((r) => r.sourceDescription.trim()).filter(Boolean));
+      let row = null;
+      let descNode = null;
+      let boundRecord = null;
+      let element = parent;
+      for (let depth = 0; depth < 10 && element; depth++) {
+        if (element === doc.body || element === doc.documentElement) break;
+        if (rowBindings.has(element)) {
+          row = element;
+          boundRecord = rowBindings.get(element);
+          break;
+        }
+        const icons = rowIcons(element);
+        const descCandidates = descSet.size
+          ? textNodesIn(element, doc).filter((n) => n !== node && descSet.has(n.nodeValue.trim()))
+          : [];
+        const iconMatches = icons.length && pool.some((r) => r.icons.some((ic) => icons.includes(ic)));
+        if (descCandidates.length || iconMatches) {
+          row = element;
+          descNode = descCandidates[0] || null;
+          break;
+        }
+        element = element.parentElement;
+      }
+      if (!row) {
+        stats.skipped += 1;
+        continue;
+      }
+      let record = boundRecord;
+      if (!record) {
+        const icons = rowIcons(row);
+        const descText = descNode ? descNode.nodeValue.trim() : null;
+        const resolved = resolveAchievementRow({ name: text, description: descText, icons }, pool);
+        if (resolved.ambiguous) {
+          stats.ambiguous += 1;
+          if (!reportedAmbiguousRows.has(row)) {
+            reportedAmbiguousRows.add(row);
+            if (log) log("неоднозначное достижение пропущено: " + text);
+          }
+          continue;
+        }
+        if (!resolved.record) {
+          stats.skipped += 1;
+          continue;
+        }
+        record = resolved.record;
+        rowBindings.set(row, record);
+      }
+      stats.matched += 1;
+      if (record.translatedName && record.translatedName.trim() && record.translatedName.trim() !== text) {
+        if (replaceNodeText(node, record.translatedName)) stats.replaced += 1;
+      }
+      if (descNode && record.translatedDescription && record.translatedDescription.trim()) {
+        const descSource = descNode.nodeValue.trim();
+        if (descSource === record.sourceDescription.trim() && descSource !== record.translatedDescription.trim()) {
+          if (replaceNodeText(descNode, record.translatedDescription)) stats.replaced += 1;
+        }
+      }
+    }
+    return stats;
+  }
+
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "CODE", "PRE"]);
 
   /** Replace exact text-node matches while preserving surrounding whitespace. */
@@ -257,6 +442,10 @@
     selectCatalogEntry,
     buildReplacementMap,
     applyTranslations,
+    achievementRecords,
+    resolveAchievementRow,
+    applyAchievementTranslations,
+    resetRowBindings,
     catalogCacheKey,
     translationCacheKey,
   };

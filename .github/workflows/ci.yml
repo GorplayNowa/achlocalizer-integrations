@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  extension:
+    name: Extension + Millennium
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: JavaScript syntax checks
+        run: |
+          node --check extension/catalog-core.js
+          node --check extension/content.js
+          node --check extension/page-bridge.js
+          node --check extension/background.js
+          node --check extension/popup.js
+      - name: Browser extension tests (mocked catalog, no Steam network)
+        run: |
+          node extension/tests/core.test.cjs
+          node extension/tests/content.test.cjs
+      - name: Build Chrome/Edge and Firefox extension packages
+        run: |
+          python extension/tools/build_targets.py
+          test -f extension/dist/chrome/manifest.json
+          test -f extension/dist/firefox/manifest.json
+          test -f extension/dist/chrome/vendor/tweetnacl.min.js
+          node --check extension/dist/chrome/content.js
+          node --check extension/dist/chrome/catalog-core.js
+          node --check extension/dist/chrome/background.js
+          node --check extension/dist/chrome/popup.js
+          node --check extension/dist/firefox/content.js
+          python - <<'PY'
+          import json
+          c = json.load(open("extension/dist/chrome/manifest.json", encoding="utf-8"))
+          f = json.load(open("extension/dist/firefox/manifest.json", encoding="utf-8"))
+          assert "service_worker" in c["background"], c["background"]
+          assert "scripts" in f["background"], f["background"]
+          assert any("vendor/tweetnacl.min.js" in cs["js"] for cs in c["content_scripts"])
+          assert any(cs.get("world") == "MAIN" for cs in c["content_scripts"])
+          print("manifests OK")
+          PY
+      - name: Install Millennium plugin dependencies and typecheck
+        working-directory: millennium
+        run: |
+          npm ci
+          npm run prepare
+          npm run typecheck
+      - name: Build Millennium plugin
+        working-directory: millennium
+        run: |
+          mkdir -p dist/ci
+          npm run build -- -o dist/ci
+          test -f dist/ci/org.achlocalizer.steam-achievements.star
+      - name: Millennium plugin Node + Lua tests (mocks, no Steam)
+        run: |
+          node --experimental-strip-types millennium/tests/catalog.test.mjs
+          python -m pip install --quiet lupa
+          python millennium/tests/check_backend.py

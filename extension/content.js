@@ -10,6 +10,8 @@
 
   let currentConfig = null;
   let currentMap = new Map();
+  let currentData = null;
+  let currentTranslation = null;
   let observer = null;
   let started = false;
   let refreshTimer = null;
@@ -153,9 +155,12 @@
   }
 
   function apply() {
-    if (!started || currentMap.size === 0) return;
+    if (!started || currentMap.size === 0 || !currentData || !currentTranslation) return;
     try {
-      core.applyTranslations(document.body, currentMap);
+      const stats = core.applyAchievementTranslations(document, currentData, currentTranslation, log);
+      if (stats.replaced > 0) {
+        log("переведено элементов: " + stats.replaced + " (строк: " + stats.matched + ", неоднозначных: " + stats.ambiguous + ")");
+      }
     } catch (err) {
       log("ошибка применения перевода", err);
     }
@@ -213,12 +218,15 @@
         log("каталог недоступен", err);
         return;
       }
+      currentData = achievementData;
+      currentTranslation = translation;
       const result = core.buildReplacementMap(achievementData, translation);
       currentMap = result.map;
+      core.resetRowBindings();
       started = true;
       log(
-        "перевод " + appId + " (" + settings.language + "): строк в карте " +
-          currentMap.size + ", достижений совпало " + result.matched + " из " + result.total
+        "перевод " + appId + " (" + settings.language + "): достижений в каталоге " +
+          result.matched + " из " + result.total
       );
       if (currentMap.size === 0) return;
       apply();

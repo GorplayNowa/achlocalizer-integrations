@@ -1,6 +1,6 @@
 node_modules/
 .millennium/
 dist
-package-lock.json
 __pycache__/
 *.pyc
+.millennium/lsp/

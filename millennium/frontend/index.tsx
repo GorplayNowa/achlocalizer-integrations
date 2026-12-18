@@ -230,10 +230,15 @@ function SettingsContent() {
   );
 }
 
+const PluginIcon = () => (
+  <span style={{ fontWeight: 800, fontSize: "14px", lineHeight: 1 }}>A</span>
+);
+
 export default definePlugin(() => {
   void initializePlugin();
   return {
     title: "AchLocalizer",
+    icon: <PluginIcon />,
     content: <SettingsContent />,
   };
 });
