@@ -59,13 +59,25 @@ node extension/tests/core.test.cjs
 
 ## Отладка
 
-Откройте страницу достижений с параметром `?achloc_debug=1` и смотрите консоль
-браузера — расширение пишет `[AchLocalizer] …`.
+- После установки или обновления распакованного расширения перезагрузите расширение
+  (`chrome://extensions` / `vivaldi://extensions` → «Обновить») и **перезагрузите страницу
+  достижений** (F5). Content script не внедряется в уже открытые вкладки.
+- Откройте страницу достижений с параметром `?achloc_debug=1` и смотрите консоль браузера —
+  расширение пишет `[AchLocalizer] …` (`перевод <appid> (russian): достижений в каталоге N из M`,
+  `переведено элементов: …`).
+- В popup строка «Кэш каталога пока пуст — он загрузится при открытии страницы достижений»
+  означает, что content script ещё не отработал на этой вкладке: обновите страницу или
+  перезагрузите расширение.
+- Поддерживаемые страницы: `/achievements/<appid>`, `/id/<name>/achievements/<appid>`,
+  `/profiles/<id>/achievements/<appid>`, `/stats/*` и старые `/profiles|id/.../stats/...`.
 
 
 ## Живая проверка
 
-2026-12-18, `https://steamcommunity.com/achievements/925950` (Here Comes Niko!), Edge/Chrome 159
-headless с загруженным распакованным расширением и локальным каталогом: переведены все 7 достижений
-(14 строк), `[AchLocalizer] перевод 925950 (russian): строк в карте 14, достижений совпало 7 из 7`.
+2026-12-18, версия 0.1.1: проверено в Vivaldi 8.3 (Chromium) и Edge/Chrome 159 headless с
+распакованным расширением и публичным каталогом (14 переводов, 250 достижений):
+- `https://steamcommunity.com/achievements/925950` (Here Comes Niko!) — переведено 7/7 достижений
+  (14 строк), `[AchLocalizer] перевод 925950 (russian): достижений в каталоге 7 из 7`;
+- `https://steamcommunity.com/id/tdot_ru/achievements/1211630` (профиль, The Jackbox Party Pack 7) —
+  перевод применяется (`ЧемпионАРТ: Узурпатор`, `Дьяволы кроются в деталях: Ябеда`), 0 неоднозначных.
 Скриншот: [docs/live-steam-community-ru.png](docs/live-steam-community-ru.png).

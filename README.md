@@ -19,8 +19,8 @@ shared/               общие типы и клиент каталога (по
 - страницы `steamcommunity.com/achievements/<appid>`, `/stats/<appid>`, `/profiles/<id>/achievements/<appid>`, `/id/<name>/achievements/<appid>`;
 - перевод привязан к конкретной строке достижения (DOM-row) и `api_name` из SSR-данных; одинаковые английские названия разрешаются по описанию/иконке, неоднозначные строки пропускаются;
 - каталог с GitHub Pages, проверка Ed25519-подписи официального каталога, SHA-256 и кэш;
-- настройки языка и адреса каталога.
-- **Совместимость:** каталог `achlocalizer-catalog` v1, движок AchLocalizer 1.0+, Chrome/Edge 111+ (MV3 `world: MAIN`), Firefox 128+; плагин Millennium проверен на 3.7.0 (Starlight, Millennium 3.4+).
+- настройки языка и адреса каталога. После установки/обновления расширения перезагрузите расширение и страницу достижений (F5).
+- **Совместимость:** каталог `achlocalizer-catalog` v1, движок AchLocalizer 1.0+, расширение 0.1.1, Chrome/Edge 111+ / Vivaldi 8.3+ (MV3 `world: MAIN`), Firefox 128+; плагин Millennium проверен на 3.7.0 (Starlight, Millennium 3.4+).
 
 ## Плагин Millennium
 

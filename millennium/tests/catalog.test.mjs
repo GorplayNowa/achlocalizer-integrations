@@ -33,8 +33,8 @@ assert.ok(entry, "Niko Russian entry exists in index");
 const translationText = fs.readFileSync(path.join(catalogDir, entry.path), "utf8");
 assert.strictEqual(await sha256Hex(translationText), entry.sha256);
 const translation = validateTranslation(JSON.parse(translationText), entry);
-assert.strictEqual(translation.FROG_FAN.title, "Фанат лягушек");
-assert.strictEqual(translation.LOST_AT_SEA.description, "Попробуйте покинуть остров.");
+assert.strictEqual(translation.FROG_FAN.title, "Фанат лягушек.");
+assert.strictEqual(translation.LOST_AT_SEA.description, "Попробовать покинуть остров.");
 
 assert.strictEqual(
   resolveCatalogUrl(DEFAULT_CATALOG_URL, "", entry.path),
@@ -76,10 +76,10 @@ const schema = {
 };
 const result = applySchemaTranslations(schema, translation);
 assert.strictEqual(result, schema);
-assert.strictEqual(schema.groups[0].achievements[0].name, "Фанат лягушек");
-assert.strictEqual(schema.groups[0].achievements[0].description, "Потолкайте лягушек 1000 раз.");
-assert.strictEqual(schema.groups[0].achievements[1].name, "Потерялся в море");
-assert.strictEqual(schema.groups[0].achievements[1].description, "Попробуйте покинуть остров.");
+assert.strictEqual(schema.groups[0].achievements[0].name, "Фанат лягушек.");
+assert.strictEqual(schema.groups[0].achievements[0].description, "Коснуться лягушек 1000 раз.");
+assert.strictEqual(schema.groups[0].achievements[1].name, "Затерянный в море.");
+assert.strictEqual(schema.groups[0].achievements[1].description, "Попробовать покинуть остров.");
 assert.strictEqual(schema.groups[0].achievements[2].name, "Keep me");
 assert.strictEqual(schema.groups[0].achievements[2].description, "Keep description");
 assert.strictEqual(schema.groups[0].name, "group name"); // no group entry for Niko
