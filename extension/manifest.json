@@ -1,0 +1,76 @@
+{
+  "manifest_version": 3,
+  "name": "AchLocalizer — Steam Achievement Translations",
+  "short_name": "AchLocalizer",
+  "version": "0.1.0",
+  "description": "Показывает переводы достижений Steam на страницах Steam Community. Работает с общим каталогом AchLocalizer и не изменяет файлы Steam.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://steamcommunity.com/*",
+    "https://achlocalizer.github.io/*",
+    "https://cdn.jsdelivr.net/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "AchLocalizer",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "options_ui": {
+    "page": "popup.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://steamcommunity.com/achievements/*",
+        "https://steamcommunity.com/stats/*",
+        "https://steamcommunity.com/profiles/*/stats/*",
+        "https://steamcommunity.com/id/*/stats/*"
+      ],
+      "js": [
+        "catalog-core.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://steamcommunity.com/achievements/*",
+        "https://steamcommunity.com/stats/*",
+        "https://steamcommunity.com/profiles/*/stats/*",
+        "https://steamcommunity.com/id/*/stats/*"
+      ],
+      "js": [
+        "page-bridge.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "achlocalizer@achlocalizer.org",
+      "strict_min_version": "128.0"
+    }
+  }
+}

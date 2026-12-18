@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AchLocalizer</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="mark" aria-hidden="true">A</div>
+      <div>
+        <h1>AchLocalizer</h1>
+        <p class="subtitle">Переводы достижений Steam</p>
+      </div>
+    </header>
+
+    <main class="panel">
+      <label class="switch-row">
+        <span>
+          <strong>Включить переводы</strong>
+          <small>На страницах достижений Steam Community</small>
+        </span>
+        <input id="enabled" type="checkbox" />
+      </label>
+
+      <label class="field">
+        <span>Язык перевода</span>
+        <select id="language">
+          <option value="russian">Русский</option>
+          <option value="english">English</option>
+          <option value="ukrainian">Українська</option>
+          <option value="german">Deutsch</option>
+          <option value="french">Français</option>
+          <option value="spanish">Español</option>
+          <option value="italian">Italiano</option>
+          <option value="polish">Polski</option>
+          <option value="portuguese">Português</option>
+          <option value="brazilian">Português (Brasil)</option>
+          <option value="turkish">Türkçe</option>
+          <option value="czech">Čeština</option>
+          <option value="japanese">日本語</option>
+          <option value="korean">한국어</option>
+          <option value="schinese">简体中文</option>
+          <option value="tchinese">繁體中文</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Адрес каталога (index.json)</span>
+        <input id="catalogUrl" type="url" spellcheck="false" autocomplete="off" />
+        <small class="hint">
+          По умолчанию — общий каталог AchLocalizer на GitHub Pages. Для своего зеркала
+          расширение запросит доступ к домену.
+        </small>
+      </label>
+
+      <label class="field">
+        <span>Обновлять каталог</span>
+        <select id="cacheTtl">
+          <option value="15">каждые 15 минут</option>
+          <option value="60">каждый час</option>
+          <option value="360">каждые 6 часов</option>
+          <option value="1440">раз в сутки</option>
+        </select>
+      </label>
+
+      <div class="actions">
+        <button id="save" class="primary" type="button">Сохранить</button>
+        <button id="clearCache" class="ghost" type="button">Очистить кэш</button>
+      </div>
+
+      <p id="status" class="status" role="status"></p>
+      <p id="cacheInfo" class="cache-info"></p>
+    </main>
+
+    <footer class="footer">
+      Расширение только заменяет текст на странице и не изменяет файлы Steam.
+      <a href="https://steamcommunity.com/stats/925950/achievements" target="_blank" rel="noreferrer">Пример страницы</a>
+    </footer>
+    <script src="popup.js"></script>
+  </body>
+</html>

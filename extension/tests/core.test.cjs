@@ -1,0 +1,154 @@
+/* Node tests for catalog-core.js: node extension/tests/core.test.cjs */
+"use strict";
+
+const assert = require("assert");
+const core = require("../catalog-core.js");
+
+const ssr = {
+  renderContext: {
+    queryData: JSON.stringify({
+      queries: [
+        {
+          state: {
+            data: {
+              appid: 925950,
+              language: "english",
+              groups: [
+                {
+                  id: 0,
+                  achievements: [
+                    { api_name: "FROG_FAN", name: "Frog fan", description: "Bumped frogs 1000 times." },
+                    { api_name: "LOST_AT_SEA", name: "Lost at sea", description: "Tried to leave the island." },
+                    { api_name: "UNTRANSLATED", name: "No translation", description: "Stay as is." },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      ],
+    }),
+  },
+};
+
+async function main() {
+  // findAchievementData walks nested objects and JSON strings
+  const data = core.parseSsrAchievements(ssr);
+  assert.strictEqual(data.appid, 925950);
+  assert.strictEqual(data.groups[0].achievements.length, 3);
+  assert.strictEqual(core.findAchievementData({ appid: 1, groups: [] }), null);
+  assert.strictEqual(core.findAchievementData(null), null);
+
+  // index validation and entry selection
+  const index = core.validateIndex({
+    format: core.CATALOG_FORMAT,
+    format_version: 1,
+    entries: [
+      { app_id: "925950", language: "russian", version: "1.0.0", updated_at: "2026-01-01", path: "a.json", sha256: "a".repeat(64) },
+      { app_id: "925950", language: "russian", version: "1.1.0", updated_at: "2026-06-01", path: "b.json", sha256: "b".repeat(64) },
+      { app_id: "620", language: "russian", version: "1.0.0", path: "c.json", sha256: "c".repeat(64) },
+    ],
+  });
+  assert.strictEqual(core.selectCatalogEntry(index, "925950", "russian").path, "b.json");
+  assert.strictEqual(core.selectCatalogEntry(index, "925950", "english"), null);
+  assert.strictEqual(core.selectCatalogEntry(index, "620", "russian").path, "c.json");
+  assert.throws(() => core.validateIndex(null), /формат/);
+  assert.throws(() => core.validateIndex({ format: core.CATALOG_FORMAT, format_version: 2, entries: [] }), /версия/);
+  assert.throws(() => core.validateTranslation({ format: "bad" }), /формат/);
+  assert.throws(
+    () => core.validateTranslation({ format: core.TRANSLATION_FORMAT, format_version: 1, app_id: "1", language: "russian", entries: {} }, "2", "russian"),
+    /App ID/
+  );
+
+  // URL resolution (base_url overrides index location)
+  assert.strictEqual(
+    core.resolveCatalogUrl("https://x.test/catalog/v1/index.json", "", "games/1/ru.json"),
+    "https://x.test/catalog/v1/games/1/ru.json"
+  );
+  assert.strictEqual(
+    core.resolveCatalogUrl("https://x.test/catalog/v1/index.json", "https://cdn.test/cat/", "games/1/ru.json"),
+    "https://cdn.test/cat/games/1/ru.json"
+  );
+  assert.strictEqual(
+    core.resolveCatalogUrl("https://x.test/index.json", "", "https://other.test/a.json"),
+    "https://other.test/a.json"
+  );
+
+  // SHA-256
+  const sha = await core.sha256Hex("abc");
+  assert.strictEqual(sha, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+  // replacement map uses api_name; no English text is needed in the catalog
+  const translation = core.validateTranslation(
+    {
+      format: core.TRANSLATION_FORMAT,
+      format_version: 1,
+      app_id: "925950",
+      language: "russian",
+      entries: {
+        FROG_FAN: { title: "Фанат лягушек", description: "Потолкайте лягушек 1000 раз." },
+        LOST_AT_SEA: { title: "Lost at sea" }, // same as source => skipped
+        UNTRANSLATED: { title: "" }, // empty => skipped
+      },
+    },
+    "925950",
+    "russian"
+  );
+  const built = core.buildReplacementMap(data, translation);
+  assert.strictEqual(built.total, 3);
+  assert.strictEqual(built.matched, 1);
+  assert.strictEqual(built.map.get("Frog fan"), "Фанат лягушек");
+  assert.strictEqual(built.map.get("Bumped frogs 1000 times."), "Потолкайте лягушек 1000 раз.");
+  assert.strictEqual(built.map.has("Lost at sea"), false);
+  assert.strictEqual(built.map.has("No translation"), false);
+
+  // DOM text-node replacement with whitespace preservation
+  function makeRoot(values) {
+    const nodes = values.map(([value, tagName]) => ({
+      nodeValue: value,
+      parentElement: { tagName: tagName || "DIV" },
+    }));
+    const documentObject = {
+      createTreeWalker(root, what, filter) {
+        let index = -1;
+        return {
+          get currentNode() {
+            return nodes[index];
+          },
+          nextNode() {
+            while (++index < nodes.length) {
+              if (filter.acceptNode(nodes[index]) === 1) return true;
+            }
+            return false;
+          },
+        };
+      },
+    };
+    return { ownerDocument: documentObject, nodes };
+  }
+  const root = makeRoot([
+    ["  Frog fan \n", "H3"],
+    ["Bumped frogs 1000 times.", "DIV"],
+    ["Frog fan", "SCRIPT"],
+    ["  Frog fan  ", "DIV"],
+    ["Other text", "DIV"],
+    ["Frog fan", "H3"],
+  ]);
+  const changed = core.applyTranslations(root, built.map);
+  assert.strictEqual(changed, 4);
+  assert.strictEqual(root.nodes[0].nodeValue, "  Фанат лягушек \n");
+  assert.strictEqual(root.nodes[1].nodeValue, "Потолкайте лягушек 1000 раз.");
+  assert.strictEqual(root.nodes[2].nodeValue, "Frog fan"); // script is skipped
+  assert.strictEqual(root.nodes[3].nodeValue, "  Фанат лягушек  ");
+  assert.strictEqual(root.nodes[4].nodeValue, "Other text");
+  assert.strictEqual(root.nodes[5].nodeValue, "Фанат лягушек");
+  // applying again does not change anything
+  assert.strictEqual(core.applyTranslations(root, built.map), 0);
+
+  console.log("catalog-core tests: OK");
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

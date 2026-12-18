@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+extension/dist/
+.DS_Store
+Thumbs.db
+# Local workspace / agent memory (never published)
+AGENTS.md
+STATE.md
+DECISIONS.md
+TASK.md
