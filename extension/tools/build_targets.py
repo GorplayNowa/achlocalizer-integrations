@@ -45,6 +45,7 @@ def prepare(target: str, *, firefox: bool) -> str:
         shutil.copy2(os.path.join(ROOT, name), os.path.join(out, name))
     for name in ICONS:
         shutil.copy2(os.path.join(ROOT, "icons", name), os.path.join(out, "icons", name))
+    shutil.copytree(os.path.join(ROOT, "vendor"), os.path.join(out, "vendor"))
     return out
 
 

@@ -48,6 +48,7 @@
         "https://steamcommunity.com/id/*/stats/*"
       ],
       "js": [
+        "vendor/tweetnacl.min.js",
         "catalog-core.js",
         "content.js"
       ],

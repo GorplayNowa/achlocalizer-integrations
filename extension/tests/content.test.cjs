@@ -25,7 +25,8 @@ async function main() {
   assert.ok(entry);
   assert.strictEqual(await core.sha256Hex(translationText), entry.sha256);
 
-  const base = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/";
+  const testCatalogUrl = "https://catalog.test/v1/index.json";
+  const base = "https://catalog.test/v1/";
   const files = {
     [base + "index.json"]: indexText,
     [base + entry.path]: translationText,
@@ -100,7 +101,14 @@ async function main() {
   };
 
   // --- mock extension APIs -------------------------------------------
-  const store = {};
+  const store = {
+    achloc_settings: {
+      enabled: true,
+      language: "russian",
+      catalogUrl: testCatalogUrl,
+      cacheTtlMinutes: 360,
+    },
+  };
   const storageGet = async (keys) => {
     if (keys === null || keys === undefined) return Object.assign({}, store);
     if (Array.isArray(keys)) {
@@ -142,7 +150,7 @@ async function main() {
   assert.strictEqual(textNodes[0].nodeValue, "Фанат лягушек");
   assert.strictEqual(textNodes[1].nodeValue, "Потолкайте лягушек 1000 раз.");
   assert.strictEqual(textNodes[2].nodeValue, "Unrelated text");
-  assert.ok(store["achloc_index:" + core.DEFAULT_CATALOG_URL], "index cached");
+  assert.ok(store["achloc_index:" + testCatalogUrl], "index cached");
   assert.ok(store["achloc_translation:" + entry.sha256], "translation cached");
 
   // cached run with the network disabled still translates

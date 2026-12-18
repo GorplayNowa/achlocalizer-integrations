@@ -13,8 +13,9 @@ Steam** (страница достижений игры и другие мест
 1. **Backend (Lua, `backend/`)** — хранит настройки в конфиге Millennium (`enabled`,
    `language`, `catalogUrl`), отдаёт их фронтенду и предоставляет RPC `fetchText(url)`
    (HTTP-загрузка каталога через `http`-модуль Millennium, без CORS-ограничений).
-2. **Frontend (TS/React, `frontend/`)** — при запуске читает настройки, загружает
-   `index.json` каталога и файлы переводов выбранного языка (с проверкой SHA-256 через
+2. **Frontend (TS/React, `frontend/`)** — при запуске читает настройки, загружает `index.json`
+   каталога, подпись `index.json.sig` (Ed25519 через tweetnacl; обязательна для официального
+   каталога `gorplaynowa.github.io`) и файлы переводов выбранного языка (с проверкой SHA-256 через
    WebCrypto, если доступен), строит карту `app_id → api_name → {title, description}`.
 3. **Хук парсера достижений Steam.** Backend возвращает `patches` для Millennium
    hooking API: объект схемы, который Steam строит в парсере `GetGameAchievements`

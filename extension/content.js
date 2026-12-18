@@ -89,6 +89,18 @@
     try {
       const text = await fetchText(settings.catalogUrl);
       const data = core.validateIndex(JSON.parse(text));
+      const official = String(settings.catalogUrl).startsWith(core.OFFICIAL_CATALOG_PREFIX);
+      if (official) {
+        let signature = null;
+        try {
+          signature = await fetchText(settings.catalogUrl + ".sig");
+        } catch (err) {
+          throw new Error("Каталог не подписан: не удалось загрузить index.json.sig");
+        }
+        if (!core.verifyIndexSignature(text, signature)) {
+          throw new Error("Подпись каталога недействительна (index.json.sig)");
+        }
+      }
       await api.storage.local.set({ [key]: { fetchedAt: Date.now(), data } });
       return data;
     } catch (err) {

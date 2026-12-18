@@ -2,11 +2,13 @@ import { definePlugin, Field, usePluginConfig } from "millennium";
 import { useEffect, useState } from "react";
 import {
   DEFAULT_CATALOG_URL,
+  OFFICIAL_CATALOG_PREFIX,
   applySchemaTranslations,
   resolveCatalogUrl,
   sha256Hex,
   validateIndex,
   validateTranslation,
+  verifyIndexSignature,
   type CatalogEntry,
   type SteamSchemaData,
   type TranslationMap,
@@ -86,6 +88,17 @@ async function loadTranslations(cfg: PluginConfig): Promise<void> {
   try {
     const indexText = await fetchText(cfg.catalogUrl);
     const index = validateIndex(JSON.parse(indexText));
+    if (cfg.catalogUrl.startsWith(OFFICIAL_CATALOG_PREFIX)) {
+      let signature = "";
+      try {
+        signature = await fetchText(cfg.catalogUrl + ".sig");
+      } catch (err) {
+        throw new Error("Каталог не подписан: не удалось загрузить index.json.sig");
+      }
+      if (!verifyIndexSignature(indexText, signature)) {
+        throw new Error("Подпись каталога недействительна (index.json.sig)");
+      }
+    }
     const entries = index.entries.filter(
       (entry) => String(entry.language || "").toLowerCase() === cfg.language.toLowerCase()
     );

@@ -14,6 +14,44 @@
   };
   const TRANSLATION_FORMAT = "achlocalizer-translation";
   const CATALOG_FORMAT = "achlocalizer-catalog";
+  const CATALOG_PUBLIC_KEY_HEX =
+    "aa2121d05bb42bc0af7283936994c3d8f1c43300576bb635391e4fe9d49ad970";
+  const OFFICIAL_CATALOG_PREFIX =
+    "https://gorplaynowa.github.io/achlocalizer-catalog/";
+
+  function hexToBytes(hex) {
+    if (typeof hex !== "string" || hex.length % 2 !== 0) return null;
+    const out = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      const byte = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      if (Number.isNaN(byte)) return null;
+      out[i] = byte;
+    }
+    return out;
+  }
+
+  function base64ToBytes(text) {
+    const binary = atob(String(text || "").trim());
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+    return out;
+  }
+
+  function verifyIndexSignature(indexText, signatureText) {
+    try {
+      if (!root.nacl || !root.nacl.sign || !root.nacl.sign.detached) return false;
+      const pub = hexToBytes(CATALOG_PUBLIC_KEY_HEX);
+      const sig = base64ToBytes(signatureText);
+      if (!pub || !sig || sig.length !== 64) return false;
+      return root.nacl.sign.detached.verify(
+        new TextEncoder().encode(indexText),
+        sig,
+        pub
+      );
+    } catch (err) {
+      return false;
+    }
+  }
 
   function normalizeText(value) {
     return typeof value === "string" ? value.replace(/\r\n/g, "\n") : "";
@@ -207,6 +245,9 @@
     DEFAULT_SETTINGS,
     TRANSLATION_FORMAT,
     CATALOG_FORMAT,
+    CATALOG_PUBLIC_KEY_HEX,
+    OFFICIAL_CATALOG_PREFIX,
+    verifyIndexSignature,
     findAchievementData,
     parseSsrAchievements,
     resolveCatalogUrl,

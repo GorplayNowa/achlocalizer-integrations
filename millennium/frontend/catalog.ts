@@ -1,9 +1,48 @@
 /* Pure catalog helpers for the AchLocalizer Millennium plugin. */
 
+import nacl from "tweetnacl";
+
 export const DEFAULT_CATALOG_URL =
   "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json";
 export const CATALOG_FORMAT = "achlocalizer-catalog";
 export const TRANSLATION_FORMAT = "achlocalizer-translation";
+export const CATALOG_PUBLIC_KEY_HEX =
+  "aa2121d05bb42bc0af7283936994c3d8f1c43300576bb635391e4fe9d49ad970";
+export const OFFICIAL_CATALOG_PREFIX =
+  "https://gorplaynowa.github.io/achlocalizer-catalog/";
+
+function hexToBytes(hex: string): Uint8Array | null {
+  if (hex.length % 2 !== 0) return null;
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    const byte = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    if (Number.isNaN(byte)) return null;
+    out[i] = byte;
+  }
+  return out;
+}
+
+function base64ToBytes(text: string): Uint8Array | null {
+  try {
+    const binary = atob(text.trim());
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+    return out;
+  } catch (err) {
+    return null;
+  }
+}
+
+export function verifyIndexSignature(indexText: string, signatureText: string): boolean {
+  const pub = hexToBytes(CATALOG_PUBLIC_KEY_HEX);
+  const sig = base64ToBytes(signatureText);
+  if (!pub || !sig || sig.length !== 64) return false;
+  try {
+    return nacl.sign.detached.verify(new TextEncoder().encode(indexText), sig, pub);
+  } catch (err) {
+    return false;
+  }
+}
 
 export interface CatalogEntry {
   app_id: string;

@@ -9,6 +9,7 @@ import {
   DEFAULT_CATALOG_URL,
   applySchemaTranslations,
   resolveCatalogUrl,
+  verifyIndexSignature,
   sha256Hex,
   validateIndex,
   validateTranslation,
@@ -90,5 +91,9 @@ assert.strictEqual(groupSchema.groups[0].name, "Основы");
 // empty/disabled maps leave the schema intact
 assert.deepStrictEqual(applySchemaTranslations({ groups: [] }, {}), { groups: [] });
 assert.strictEqual(applySchemaTranslations(null, translation), null);
+
+// index signature API rejects malformed signatures (real signature verified live in Steam)
+assert.strictEqual(verifyIndexSignature("{}", "AAAA"), false);
+assert.strictEqual(verifyIndexSignature("{}", ""), false);
 
 console.log("millennium catalog.test.mjs: OK");
