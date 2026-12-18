@@ -16,7 +16,7 @@ shared/               общие типы и клиент каталога (по
 
 См. [extension/README.md](extension/README.md). Кратко:
 
-- страницы `steamcommunity.com/achievements/<appid>`, `/stats/<appid>`, `/profiles/<id>/stats/<appid>`;
+- страницы `steamcommunity.com/achievements/<appid>`, `/stats/<appid>`, `/profiles/<id>/achievements/<appid>`, `/id/<name>/achievements/<appid>`;
 - перевод привязан к конкретной строке достижения (DOM-row) и `api_name` из SSR-данных; одинаковые английские названия разрешаются по описанию/иконке, неоднозначные строки пропускаются;
 - каталог с GitHub Pages, проверка Ed25519-подписи официального каталога, SHA-256 и кэш;
 - настройки языка и адреса каталога.

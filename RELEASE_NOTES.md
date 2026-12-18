@@ -1,5 +1,14 @@
 # AchLocalizer Integrations release notes
 
+## v0.1.1 — 2026-12-18
+
+Исправления расширения:
+- Добавлена поддержка страниц достижений в профилях Steam Community:
+  `steamcommunity.com/id/<name>/achievements/<appid>` и
+  `steamcommunity.com/profiles/<id>/achievements/<appid>` (раньше расширение
+  срабатывало только на `/achievements/<appid>`, `/stats/*` и старых страницах статистики).
+- Версия расширения 0.1.1.
+
 ## v0.1.0 — 2026-12-18
 
 Первый публичный релиз интеграций.

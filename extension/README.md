@@ -2,7 +2,8 @@
 
 Показывает переводы достижений Steam на страницах Steam Community
 (`steamcommunity.com/achievements/<appid>`, `steamcommunity.com/stats/<appid>`,
-`steamcommunity.com/profiles/.../stats/<appid>`).
+`steamcommunity.com/id/<name>/achievements/<appid>`, `steamcommunity.com/profiles/<id>/achievements/<appid>`,
+а также старые страницы `/profiles|id/.../stats/...`).
 Расширение **не изменяет файлы Steam**, не требует офлайн-режима и работает при
 обычном онлайн-запуске Steam.
 

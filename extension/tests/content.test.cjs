@@ -147,8 +147,8 @@ async function main() {
   (0, eval)(contentSource);
   await new Promise((resolve) => setTimeout(resolve, 100));
 
-  assert.strictEqual(textNodes[0].nodeValue, "Фанат лягушек");
-  assert.strictEqual(textNodes[1].nodeValue, "Потолкайте лягушек 1000 раз.");
+  assert.strictEqual(textNodes[0].nodeValue, "Фанат лягушек.");
+  assert.strictEqual(textNodes[1].nodeValue, "Коснуться лягушек 1000 раз.");
   assert.strictEqual(textNodes[2].nodeValue, "Unrelated text");
   assert.ok(store["achloc_index:" + testCatalogUrl], "index cached");
   assert.ok(store["achloc_translation:" + entry.sha256], "translation cached");
@@ -163,8 +163,8 @@ async function main() {
   globalThis.chrome.runtime.sendMessage = async () => ({ ok: false, error: "offline" });
   (0, eval)(contentSource);
   await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.strictEqual(textNodes[0].nodeValue, "Фанат лягушек");
-  assert.strictEqual(textNodes[1].nodeValue, "Потолкайте лягушек 1000 раз.");
+  assert.strictEqual(textNodes[0].nodeValue, "Фанат лягушек.");
+  assert.strictEqual(textNodes[1].nodeValue, "Коснуться лягушек 1000 раз.");
 
   console.log("content.js integration test: OK");
 }

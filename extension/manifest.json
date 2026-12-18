@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AchLocalizer — Steam Achievement Translations",
   "short_name": "AchLocalizer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Показывает переводы достижений Steam на страницах Steam Community. Работает с общим каталогом AchLocalizer и не изменяет файлы Steam.",
   "permissions": [
     "storage"
@@ -45,7 +45,9 @@
         "https://steamcommunity.com/achievements/*",
         "https://steamcommunity.com/stats/*",
         "https://steamcommunity.com/profiles/*/stats/*",
-        "https://steamcommunity.com/id/*/stats/*"
+        "https://steamcommunity.com/id/*/stats/*",
+        "https://steamcommunity.com/id/*/achievements/*",
+        "https://steamcommunity.com/profiles/*/achievements/*"
       ],
       "js": [
         "vendor/tweetnacl.min.js",
@@ -59,7 +61,9 @@
         "https://steamcommunity.com/achievements/*",
         "https://steamcommunity.com/stats/*",
         "https://steamcommunity.com/profiles/*/stats/*",
-        "https://steamcommunity.com/id/*/stats/*"
+        "https://steamcommunity.com/id/*/stats/*",
+        "https://steamcommunity.com/id/*/achievements/*",
+        "https://steamcommunity.com/profiles/*/achievements/*"
       ],
       "js": [
         "page-bridge.js"
