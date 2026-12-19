@@ -1,7 +1,7 @@
 [plugin]
 id = "org.achlocalizer.steam-achievements"
 name = "AchLocalizer — Steam Achievement Translations"
-version = "0.1.0"
+version = "0.1.1"
 author = "AchLocalizer contributors"
 description = "Показывает переводы достижений из общего каталога AchLocalizer в интерфейсе Steam. Не изменяет файлы Steam."
 

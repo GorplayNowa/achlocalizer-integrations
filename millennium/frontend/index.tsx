@@ -49,12 +49,143 @@ let config: PluginConfig = {
 let translations: Record<string, TranslationMap> = {};
 let statusText = "Загрузка настроек…";
 let loadGeneration = 0;
+let activeLoadKey = "";
+let loadedKey = "";
+let translationsKey = "";
+let cacheSaved = false;
+let reloadScheduled = false;
+let pendingSchemas: Array<{ appId: string; schema: SteamSchemaData }> = [];
+
+const CACHE_KEY = "achlocalizer.translations.v1";
+const RELOAD_GUARD_KEY = "achlocalizer.reloadGuard.v1";
 
 function errorText(err: any): string {
   return err && err.message ? String(err.message) : String(err);
 }
 
+function storage(): Storage | null {
+  try {
+    const s = (globalThis as any).localStorage;
+    return s && typeof s.getItem === "function" ? (s as Storage) : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function configKey(cfg: PluginConfig): string {
+  return cfg.language.toLowerCase() + "|" + cfg.catalogUrl;
+}
+
+function readCache(cfg: PluginConfig): Record<string, TranslationMap> | null {
+  const s = storage();
+  if (!s) return null;
+  try {
+    const raw = s.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      !parsed ||
+      parsed.version !== 1 ||
+      String(parsed.catalogUrl || "") !== cfg.catalogUrl ||
+      String(parsed.language || "").toLowerCase() !== cfg.language.toLowerCase() ||
+      !parsed.translations ||
+      typeof parsed.translations !== "object"
+    ) {
+      return null;
+    }
+    return parsed.translations as Record<string, TranslationMap>;
+  } catch (err) {
+    return null;
+  }
+}
+
+function writeCache(cfg: PluginConfig, maps: Record<string, TranslationMap>): boolean {
+  const s = storage();
+  if (!s) return false;
+  try {
+    s.setItem(
+      CACHE_KEY,
+      JSON.stringify({
+        version: 1,
+        catalogUrl: cfg.catalogUrl,
+        language: cfg.language.toLowerCase(),
+        savedAt: new Date().toISOString(),
+        translations: maps,
+      })
+    );
+    return true;
+  } catch (err) {
+    console.warn("[AchLocalizer] не удалось сохранить кэш каталога", err);
+    return false;
+  }
+}
+
+function useCachedTranslations(cfg: PluginConfig): boolean {
+  const key = configKey(cfg);
+  if (translationsKey === key) return Object.keys(translations).length > 0;
+  const cached = readCache(cfg);
+  translations = cached || {};
+  translationsKey = key;
+  if (cached) {
+    const games = Object.keys(cached).length;
+    console.info("[AchLocalizer] кэш каталога: " + games + " (" + cfg.language + ")");
+    return games > 0;
+  }
+  return false;
+}
+
+function applyPendingSchemas(): void {
+  if (!pendingSchemas.length) return;
+  let applied = 0;
+  const left: Array<{ appId: string; schema: SteamSchemaData }> = [];
+  for (const item of pendingSchemas) {
+    const map = translations[item.appId];
+    if (map) {
+      applySchemaTranslations(item.schema, map);
+      applied += 1;
+    } else {
+      left.push(item);
+    }
+  }
+  pendingSchemas = left;
+  if (applied > 0) {
+    console.info("[AchLocalizer] перевод применён к уже открытым схемам: " + applied);
+    scheduleUiRefresh();
+  }
+}
+
+function scheduleUiRefresh(): void {
+  if (reloadScheduled || !cacheSaved) return;
+  const g = globalThis as any;
+  try {
+    const session = g.sessionStorage;
+    if (session && session.getItem(RELOAD_GUARD_KEY)) return;
+    if (session) session.setItem(RELOAD_GUARD_KEY, "1");
+  } catch (err) {
+    return;
+  }
+  reloadScheduled = true;
+  setTimeout(() => {
+    try {
+      if (g.location && typeof g.location.reload === "function") g.location.reload();
+    } catch (err) {
+      console.warn("[AchLocalizer] не удалось обновить интерфейс Steam", err);
+    }
+  }, 400);
+}
+
 async function fetchText(url: string): Promise<string> {
+  // Прямой fetch в CEF Steam UI быстрый и параллельный; Lua backend — запасной путь
+  // (и для окружений, где внешний fetch ограничен CSP/CORS).
+  if (typeof fetch === "function") {
+    try {
+      const response = await fetch(url, { cache: "no-store", credentials: "omit", redirect: "follow" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return await response.text();
+    } catch (err) {
+      console.warn("[AchLocalizer] fetch fallback на backend: " + errorText(err));
+    }
+  }
   const raw = await backend.fetchText(url);
   const response = typeof raw === "string" ? JSON.parse(raw) : raw;
   if (!response || !response.ok) {
@@ -78,10 +209,14 @@ async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T) => Pr
   return results;
 }
 
-async function loadTranslations(cfg: PluginConfig): Promise<void> {
+// Синхронно поднимаем последний проверенный кэш ещё до первого разбора схемы Steam.
+useCachedTranslations(config);
+
+async function loadTranslations(cfg: PluginConfig, key: string): Promise<void> {
   const generation = ++loadGeneration;
   if (!cfg.enabled) {
     statusText = "Переводы выключены";
+    activeLoadKey = "";
     return;
   }
   statusText = "Загрузка каталога…";
@@ -103,7 +238,7 @@ async function loadTranslations(cfg: PluginConfig): Promise<void> {
       (entry) => String(entry.language || "").toLowerCase() === cfg.language.toLowerCase()
     );
     const next: Record<string, TranslationMap> = {};
-    await mapLimit(entries, 6, async (entry: CatalogEntry) => {
+    await mapLimit(entries, 8, async (entry: CatalogEntry) => {
       const url = resolveCatalogUrl(cfg.catalogUrl, index.base_url, entry.path);
       const text = await fetchText(url);
       const actual = await sha256Hex(text);
@@ -117,14 +252,22 @@ async function loadTranslations(cfg: PluginConfig): Promise<void> {
     });
     if (generation !== loadGeneration) return;
     translations = next;
+    translationsKey = key;
+    loadedKey = key;
+    activeLoadKey = "";
+    cacheSaved = writeCache(cfg, next);
     const games = Object.keys(translations).length;
     statusText = games
       ? "Загружено переводов: " + games + " (" + cfg.language + ")"
       : "В каталоге пока нет переводов на языке " + cfg.language;
     console.info("[AchLocalizer] " + statusText);
+    if (pendingSchemas.length) applyPendingSchemas();
   } catch (err) {
     if (generation !== loadGeneration) return;
-    statusText = "Ошибка каталога: " + errorText(err);
+    activeLoadKey = "";
+    const cachedCount = Object.keys(translations).length;
+    statusText =
+      (cachedCount ? "Ошибка каталога (используется кэш): " : "Ошибка каталога: ") + errorText(err);
     console.error("[AchLocalizer] catalog load failed", err);
   }
 }
@@ -136,7 +279,21 @@ export function reloadConfig(enabled: boolean, language: string, catalogUrl: str
     language: String(language || "russian"),
     catalogUrl: String(catalogUrl || DEFAULT_CATALOG_URL),
   };
-  void loadTranslations(config);
+  const key = configKey(config);
+  useCachedTranslations(config);
+  if (!config.enabled) {
+    statusText = "Переводы выключены";
+    return;
+  }
+  if (key === loadedKey || key === activeLoadKey) {
+    const games = Object.keys(translations).length;
+    if (games && (key === translationsKey && !loadedKey)) {
+      statusText = "Кэш: " + games + " (" + config.language + "), обновление…";
+    }
+    return;
+  }
+  activeLoadKey = key;
+  void loadTranslations(config, key);
 }
 
 /**
@@ -146,8 +303,19 @@ export function reloadConfig(enabled: boolean, language: string, catalogUrl: str
 /** @ffi */
 export function translateSteamSchema(appId: string, _language: string, schema: SteamSchemaData): SteamSchemaData {
   if (!config.enabled || !schema) return schema;
-  const map = translations[String(appId)];
-  if (!map) return schema;
+  const key = String(appId);
+  const map = translations[key];
+  if (!map) {
+    if (
+      schema &&
+      Array.isArray(schema.groups) &&
+      pendingSchemas.length < 64 &&
+      !pendingSchemas.some((item) => item.appId === key && item.schema === schema)
+    ) {
+      pendingSchemas.push({ appId: key, schema });
+    }
+    return schema;
+  }
   return applySchemaTranslations(schema, map);
 }
 
