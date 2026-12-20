@@ -1,4 +1,4 @@
-import { definePlugin, Field, usePluginConfig } from "millennium";
+import { definePlugin, Field, routerHook, usePluginConfig } from "millennium";
 import { useEffect, useState } from "react";
 import {
   DEFAULT_CATALOG_URL,
@@ -360,15 +360,8 @@ export function reloadConfig(enabled: boolean, language: string, catalogUrl: str
  * Must be synchronous: return the (mutated) schema object or the original one.
  */
 /** @ffi */
-export function translateSteamSchema(appId: string, _language: string, schema: SteamSchemaData, doc?: Document | null): SteamSchemaData {
+export function translateSteamSchema(appId: string, _language: string, schema: SteamSchemaData): SteamSchemaData {
   if (!config.enabled || !schema) return schema;
-  if (doc && doc !== mainDoc) {
-    mainDoc = doc;
-    let sample = "";
-    try { sample = String(doc.body && doc.body.innerText || "").slice(0, 80).replace(/\s+/g, " "); } catch (err) {}
-    console.info("[AchLocalizer] main document: title=" + String(doc.title) + " text=" + sample);
-    updatePicker();
-  }
   const key = String(appId);
   if (key && lastSchemaAppId !== key) {
     lastSchemaAppId = key;
@@ -393,15 +386,7 @@ export function translateSteamSchema(appId: string, _language: string, schema: S
 // Inline profile picker next to the achievements block
 
 /** @ffi */
-export function registerMainDocument(doc: Document | null): void {
-  if (!doc) { console.info("[AchLocalizer] registerMainDocument: no doc"); return; }
-  if (doc === mainDoc) return;
-  mainDoc = doc;
-  let sample = "";
-  try { sample = String(doc.body && doc.body.innerText || "").slice(0, 80).replace(/\s+/g, " "); } catch (err) {}
-  console.info("[AchLocalizer] registerMainDocument: title=" + String(doc.title) + " text=" + sample);
-  updatePicker();
-}
+
 
 
 // ----------------------------------------------------------------------
@@ -465,43 +450,68 @@ function ensureStyle(doc: Document): void {
   const style = doc.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-.achloc-picker{position:relative;display:inline-flex;align-items:center;margin-left:8px;font:inherit;color:inherit;vertical-align:middle;z-index:5}
-.achloc-picker-btn{all:unset;box-sizing:border-box;font:inherit;color:inherit;cursor:pointer;padding:2px 8px;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;line-height:1.4}
+.achloc-picker{position:relative;display:inline-flex;align-items:center;margin-left:8px;font:inherit;color:inherit;vertical-align:middle;z-index:5;line-height:1.2}
+.achloc-picker-btn{display:inline-flex;align-items:center;box-sizing:border-box;font:inherit;font-size:inherit;color:inherit;cursor:pointer;padding:2px 8px;min-height:20px;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;line-height:1.2;white-space:nowrap}
 .achloc-picker-btn:hover,.achloc-picker-btn:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent);outline:none}
 .achloc-picker-menu{position:absolute;top:100%;left:0;margin-top:4px;min-width:140px;padding:4px 0;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:var(--achloc-menu-bg,var(--gpBackground-color,var(--dp-color-background,#1f232b)));color:inherit;box-shadow:var(--achloc-menu-shadow,0 4px 16px rgba(0,0,0,.35));z-index:9999;display:none}
 .achloc-picker-menu.open{display:block}
-.achloc-picker-item{all:unset;display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;padding:4px 12px;cursor:pointer;white-space:nowrap}
+.achloc-picker-item{display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;padding:4px 12px;cursor:pointer;white-space:nowrap;border:0;background:transparent;text-align:left}
 .achloc-picker-item:hover,.achloc-picker-item:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent);outline:none}
 .achloc-picker-item[aria-checked="true"]{font-weight:700}
-`;
-  (doc.head || doc.documentElement).appendChild(style);
+`;  (doc.head || doc.documentElement).appendChild(style);
 }
 
 function findAchievementsHeading(doc: Document): HTMLElement | null {
   const isHeading = (value: string) => {
-    const text = value.trim().toLowerCase();
+    const text = value.replace(/\s+/g, " ").trim().toLowerCase();
     return /^(достижения|achievements)(\s*[:(].*)?$/.test(text);
   };
-  const candidates: Element[] = doc.querySelectorAll
-    ? Array.from(doc.querySelectorAll("*"))
-    : [];
-  let best: HTMLElement | null = null;
-  for (const node of candidates) {
-    const text = (node.textContent || "").trim();
-    if (!text || text.length > 80 || !isHeading(text)) continue;
-    let deeper = false;
-    for (const child of Array.from(node.children || [])) {
-      const childText = (child.textContent || "").trim();
-      if (childText && childText.length <= 80 && isHeading(childText)) {
-        deeper = true;
-        break;
-      }
+  const visible = (el: Element) => {
+    try {
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    } catch (err) {
+      return false;
     }
-    if (!deeper) {
-      if (!best || text.length < (best.textContent || "").trim().length) best = node as HTMLElement;
+  };
+  const all: Element[] = doc.querySelectorAll ? Array.from(doc.querySelectorAll("*")) : [];
+  // Prefer the achievements card that also contains progress/list text (not the top-bar label).
+  let block: Element | null = null;
+  let blockLen = Number.MAX_SAFE_INTEGER;
+  for (const el of all) {
+    if (!visible(el)) continue;
+    const text = el.textContent || "";
+    if (text.length > 2500) continue;
+    if (!/(достижения|achievements)/i.test(text)) continue;
+    if (!/(получили|неполученные|полученные достижения|unlocked|unachieved)/i.test(text)) continue;
+    if (text.length < blockLen) {
+      block = el;
+      blockLen = text.length;
     }
   }
-  return best;
+  if (block) {
+    let scope: Element | null = block;
+    for (let depth = 0; depth < 4 && scope; depth++) {
+      const inScope = Array.from(scope.querySelectorAll("*"));
+      for (const node of inScope) {
+        if (!visible(node)) continue;
+        const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+        if (!text || text.length > 80 || !isHeading(text)) continue;
+        const hasChild = Array.from(node.children || []).some((c) => isHeading((c.textContent || "").trim()));
+        if (!hasChild) return node as HTMLElement;
+      }
+      scope = scope.parentElement;
+    }
+    return block as HTMLElement;
+  }
+  for (const node of all) {
+    if (!visible(node)) continue;
+    const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+    if (!text || text.length > 80 || !isHeading(text)) continue;
+    const hasChild = Array.from(node.children || []).some((c) => isHeading((c.textContent || "").trim()));
+    if (!hasChild) return node as HTMLElement;
+  }
+  return null;
 }
 
 function removePicker(): void {
@@ -539,6 +549,17 @@ function renderPicker(): void {
   removePicker();
   const root = doc.createElement("span");
   root.className = "achloc-picker";
+  try {
+    const win = doc.defaultView;
+    if (win) {
+      const bodyFont = win.getComputedStyle(doc.body).fontFamily || "inherit";
+      const headingSize = win.getComputedStyle(heading).fontSize;
+      root.style.fontFamily = bodyFont;
+      root.style.fontSize = headingSize && headingSize !== "0px" ? headingSize : "14px";
+    }
+  } catch (err) {
+    root.style.fontSize = "14px";
+  }
   const button = doc.createElement("button");
   button.type = "button";
   button.className = "achloc-picker-btn";
@@ -736,9 +757,32 @@ const PluginIcon = () => (
   <span style={{ fontWeight: 800, fontSize: "14px", lineHeight: 1 }}>A</span>
 );
 
+
+function MainDocumentBridge() {
+  return (
+    <span
+      ref={(el) => {
+        if (!el || !el.ownerDocument) return;
+        const doc = el.ownerDocument;
+        if (doc === mainDoc) return;
+        if (String(doc.title) === "SharedJSContext" && !(doc.body && doc.body.innerText)) return;
+        mainDoc = doc;
+        console.info("[AchLocalizer] main document attached: " + String(doc.title));
+        updatePicker();
+      }}
+      style={{ display: "none" }}
+    />
+  );
+}
+
 export default definePlugin(() => {
   void initializePlugin();
   if (mainDoc) updatePicker();
+  try {
+    routerHook.addGlobalComponent("AchLocalizerMainDocumentBridge", MainDocumentBridge, 7 as any);
+  } catch (err) {
+    console.warn("[AchLocalizer] addGlobalComponent failed", err);
+  }
   return {
     title: "AchLocalizer",
     icon: <PluginIcon />,

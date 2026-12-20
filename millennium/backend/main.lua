@@ -100,7 +100,7 @@ local function get_patches()
             transforms = {
                 {
                     match = [[(\{appid:(\w+),language:(\w+),groups:Object\.values\([^}]*\})]],
-                    replace = [[#{{self}}?.translateSteamSchema?.(\2,\3,\1,(typeof document!=="undefined"?document:null))??\1]],
+                    replace = [[#{{self}}?.translateSteamSchema?.(\2,\3,\1)??\1]],
                 },
             },
         },
@@ -111,7 +111,7 @@ local function get_patches()
             transforms = {
                 {
                     match = [[(\{appid:(\w+),language:([\w.]+),groups:Object\.values\([^}]*schema_hash:0,schema_version:[^}]*\})]],
-                    replace = [[#{{self}}?.translateSteamSchema?.(\2,\3,\1,(typeof document!=="undefined"?document:null))??\1]],
+                    replace = [[#{{self}}?.translateSteamSchema?.(\2,\3,\1)??\1]],
                 },
             },
         },
