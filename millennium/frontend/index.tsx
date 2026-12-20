@@ -425,9 +425,7 @@ export function translateSteamSchema(appId: string, _language: string, schema: S
 
 // ----------------------------------------------------------------------
 
-let pickerEl: HTMLElement | null = null;
-let pickerMenuEl: HTMLElement | null = null;
-let pickerKey = "";
+let pickerSlots: Array<{ kind: string; root: HTMLElement; menu: HTMLElement; key: string; heading: HTMLElement }> = [];
 let pickerTimer: ReturnType<typeof setTimeout> | null = null;
 let pickerDiag = "";
 let lastSchemaAppId = "";
@@ -488,7 +486,7 @@ function ensureStyle(doc: Document): void {
 .achloc-picker{position:relative;display:inline-flex;align-items:center;margin-left:8px;font:inherit;color:inherit;vertical-align:middle;z-index:5;line-height:1.2}
 .achloc-picker-btn{display:inline-flex;align-items:center;box-sizing:border-box;font:inherit;font-size:inherit;color:inherit;cursor:pointer;padding:2px 8px;min-height:20px;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;line-height:1.2;white-space:nowrap}
 .achloc-picker-btn:hover,.achloc-picker-btn:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent);outline:none}
-.achloc-picker-menu{position:fixed;min-width:140px;padding:4px 0;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:var(--achloc-menu-bg,var(--gpBackground-color,var(--dp-color-background,#1f232b)));color:inherit;box-shadow:var(--achloc-menu-shadow,0 4px 16px rgba(0,0,0,.35));z-index:9999;display:none}
+.achloc-picker-menu{position:fixed;min-width:140px;padding:4px 0;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:var(--achloc-menu-bg,var(--gpBackground-color,var(--dp-color-background,#1f232b)));color:inherit;box-shadow:var(--achloc-menu-shadow,0 4px 16px rgba(0,0,0,.35));z-index:2147483001;display:none}
 .achloc-picker-menu.open{display:block}
 .achloc-picker-item{display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;padding:4px 12px;cursor:pointer;white-space:nowrap;border:0;background:transparent;text-align:left}
 .achloc-picker-item:hover,.achloc-picker-item:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent);outline:none}
@@ -576,11 +574,11 @@ function findAchievementsHeading(doc: Document): HTMLElement | null {
 }
 
 function removePicker(): void {
-  if (pickerEl && pickerEl.parentNode) pickerEl.parentNode.removeChild(pickerEl);
-  if (pickerMenuEl && pickerMenuEl.parentNode) pickerMenuEl.parentNode.removeChild(pickerMenuEl);
-  pickerEl = null;
-  pickerMenuEl = null;
-  pickerKey = "";
+  for (const slot of pickerSlots) {
+    if (slot.root && slot.root.parentNode) slot.root.parentNode.removeChild(slot.root);
+    if (slot.menu && slot.menu.parentNode) slot.menu.parentNode.removeChild(slot.menu);
+  }
+  pickerSlots = [];
 }
 
 function applySelectionToDom(appId: string): void {
@@ -625,19 +623,12 @@ function applySelectionToDom(appId: string): void {
       if (!parent) continue;
       const tag = parent.tagName;
       if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEXTAREA") continue;
-      if (pickerEl && pickerEl.contains(parent)) continue;
+      if (parent.closest && parent.closest(".achloc-picker,.achloc-picker-menu")) continue;
       const raw = node.nodeValue || "";
       const match = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
       if (!match) continue;
       const target = sourcesToTarget.get(match[2].trim());
       if (target) node.nodeValue = match[1] + target + match[3];
-      else {
-        const core = match[2];
-        if (core !== core.trim()) {
-          const t2 = sourcesToTarget.get(core.trim());
-          if (t2) node.nodeValue = match[1] + t2 + match[3];
-        }
-      }
     }
   } catch (err) {
     console.warn("[AchLocalizer] applySelectionToDom failed", err);
@@ -653,30 +644,21 @@ function selectProfile(appId: string, profileId: string): void {
   renderPicker();
 }
 
-function renderPicker(): void {
-  const doc = mainDoc || ((globalThis as any).document as Document | undefined);
-  if (!doc) return;
-  const appId = pageAppId();
-  if (!appId || !config.enabled) {
-    removePicker();
-    return;
-  }
-  const entries = pickerEntries(appId);
-  if (entries.length < 1) {
-    removePicker();
-    return;
-  }
-  const chosen = selectEntry(appId, config.language);
-  const chosenId = chosen ? String(chosen.profile_id) : ORIGINAL_PROFILE;
-  const key = appId + "|" + chosenId + "|" + entries.map((e) => e.profile_id + ":" + (e.team || "")).join(",");
-  if (pickerEl && pickerEl.isConnected && pickerKey === key) return;
-  const heading = findAchievementsHeading(doc);
-  if (!heading || !heading.parentNode) {
-    removePicker();
-    return;
-  }
+function positionFixedPicker(slot: { kind: string; root: HTMLElement; heading: HTMLElement }): void {
+  if (slot.kind !== "modal") return;
+  try {
+    const rect = slot.heading.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+    slot.root.style.position = "fixed";
+    slot.root.style.left = Math.round(rect.right - 190) + "px";
+    slot.root.style.top = Math.round(rect.top + 30) + "px";
+    slot.root.style.zIndex = "2147483000";
+    slot.root.style.margin = "0";
+  } catch (err) {}
+}
+
+function buildPicker(doc: Document, heading: HTMLElement, kind: string, appId: string, entries: CatalogEntry[], chosen: CatalogEntry | null, chosenId: string): void {
   ensureStyle(doc);
-  removePicker();
   const root = doc.createElement("span");
   root.className = "achloc-picker";
   try {
@@ -696,64 +678,136 @@ function renderPicker(): void {
   button.textContent = (chosen ? (chosen.team || chosen.profile_id) : "Оригинал") + " ▾";
   const menu = doc.createElement("span");
   menu.className = "achloc-picker-menu";
-  {
-    const originalItem = doc.createElement("button");
-    originalItem.type = "button";
-    originalItem.className = "achloc-picker-item";
-    originalItem.setAttribute("role", "menuitemradio");
-    originalItem.setAttribute("aria-checked", String(chosenId === ORIGINAL_PROFILE));
-    originalItem.textContent = "Оригинал";
-    originalItem.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      menu.classList.remove("open");
-      if (chosenId === ORIGINAL_PROFILE) return;
-      selectProfile(appId, ORIGINAL_PROFILE);
-    });
-    menu.appendChild(originalItem);
-  }
-  for (const entry of entries) {
+  menu.style.display = "none";
+  const makeItem = (label: string, id: string) => {
     const item = doc.createElement("button");
     item.type = "button";
     item.className = "achloc-picker-item";
     item.setAttribute("role", "menuitemradio");
-    item.setAttribute("aria-checked", String(entry.profile_id === chosenId));
-    item.textContent = entry.team || entry.profile_id;
+    item.setAttribute("aria-checked", String(id === chosenId));
+    item.textContent = label;
     item.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
       menu.classList.remove("open");
-      if (entry.profile_id === chosenId) return;
-      selectProfile(appId, String(entry.profile_id));
+      menu.style.display = "none";
+      if (id === chosenId) return;
+      selectProfile(appId, id);
     });
     menu.appendChild(item);
-  }
+  };
+  makeItem("Оригинал", ORIGINAL_PROFILE);
+  for (const entry of entries) makeItem(entry.team || entry.profile_id, String(entry.profile_id));
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    const willOpen = !menu.classList.contains("open");
-    menu.classList.remove("open");
+    const willOpen = menu.style.display !== "block";
+    for (const slot of pickerSlots) {
+      slot.menu.classList.remove("open");
+      slot.menu.style.display = "none";
+    }
     if (willOpen) {
       const rect = button.getBoundingClientRect();
+      menu.style.position = "fixed";
       menu.style.left = Math.max(8, Math.round(rect.left)) + "px";
       menu.style.top = Math.round(rect.bottom + 4) + "px";
+      menu.style.zIndex = "2147483001";
       menu.classList.add("open");
+      menu.style.display = "block";
+      console.info("[AchLocalizer] picker menu opened at " + menu.style.left + "," + menu.style.top + " items=" + menu.children.length);
     }
   });
   const closeOnOutside = (event: Event) => {
     if (menu.contains(event.target as Node) || button.contains(event.target as Node)) return;
     menu.classList.remove("open");
+    menu.style.display = "none";
   };
   doc.addEventListener("click", closeOnOutside);
   root.appendChild(button);
-  heading.parentNode.insertBefore(root, heading.nextSibling);
+  const slot = { kind, root, menu, key: appId + "|" + chosenId, heading };
+  if (kind === "modal") {
+    doc.body.appendChild(root);
+    positionFixedPicker(slot);
+  } else if (heading.parentNode) {
+    heading.parentNode.insertBefore(root, heading.nextSibling);
+  }
   doc.body.appendChild(menu);
-  pickerMenuEl = menu;
-  pickerEl = root;
-  pickerKey = key;
-  if (pickerDiag !== "shown:" + appId + ":" + chosenId) {
-    pickerDiag = "shown:" + appId + ":" + chosenId;
-    console.info("[AchLocalizer] picker: показан для " + appId + " (" + (chosen ? (chosen.team || chosen.profile_id) : "Оригинал") + ", вариантов " + entries.length + ")");
+  pickerSlots.push(slot);
+}
+
+function isVisibleEl(el: Element): boolean {
+  try {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  } catch (err) {
+    return false;
+  }
+}
+
+function findModalPickerTarget(doc: Document): HTMLElement | null {
+  const all: Element[] = doc.querySelectorAll ? Array.from(doc.querySelectorAll("*")) : [];
+  const markerRe = /^(глобальная статистика|global stats|global statistics|закрепить достижения|pin achievement|pin achievements)$/i;
+  for (const el of all) {
+    if (!isVisibleEl(el)) continue;
+    const t = (el.textContent || "").replace(/\s+/g, " ").trim();
+    if (!t || t.length > 50 || !markerRe.test(t)) continue;
+    let cur: Element | null = el.parentElement;
+    let best: Element | null = null;
+    for (let i = 0; i < 12 && cur; i++) {
+      if (isVisibleEl(cur)) {
+        const r = cur.getBoundingClientRect();
+        if (r.width >= 650 && r.height >= 350) {
+          best = cur;
+          break;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    if (best) return best as HTMLElement;
+  }
+  return null;
+}
+
+function renderPicker(): void {
+  const doc = mainDoc || ((globalThis as any).document as Document | undefined);
+  if (!doc) return;
+  const appId = pageAppId();
+  if (!appId || !config.enabled) {
+    removePicker();
+    return;
+  }
+  const entries = pickerEntries(appId);
+  if (entries.length < 1) {
+    removePicker();
+    return;
+  }
+  const chosen = selectEntry(appId, config.language);
+  const chosenId = chosen ? String(chosen.profile_id) : ORIGINAL_PROFILE;
+  applySelectionToDom(appId);
+  const mainHeading = findAchievementsHeading(doc);
+  const modalHeading = findModalPickerTarget(doc);
+  const targets: Array<{ kind: string; heading: HTMLElement }> = [];
+  if (mainHeading) targets.push({ kind: "main", heading: mainHeading });
+  if (modalHeading && modalHeading !== mainHeading && (!mainHeading || !mainHeading.contains(modalHeading) && !modalHeading.contains(mainHeading))) {
+    targets.push({ kind: "modal", heading: modalHeading });
+  }
+  const expectedKey = appId + "|" + chosenId + "|" + entries.map((e) => e.profile_id + ":" + (e.team || "")).join(",");
+  const same = pickerSlots.length === targets.length &&
+    targets.every((t, i) => pickerSlots[i] && pickerSlots[i].key === expectedKey && pickerSlots[i].kind === t.kind && pickerSlots[i].root.isConnected && pickerSlots[i].menu.isConnected);
+  if (same) {
+    for (const slot of pickerSlots) positionFixedPicker(slot);
+    return;
+  }
+  removePicker();
+  for (const target of targets) {
+    buildPicker(doc, target.heading, target.kind, appId, entries, chosen, chosenId);
+  }
+  if (pickerSlots.length) {
+    const diagKey = "shown:" + expectedKey + ":" + targets.map((t) => t.kind).join(",");
+    if (pickerDiag !== diagKey) {
+      pickerDiag = diagKey;
+      console.info("[AchLocalizer] picker: показан для " + appId + " (" + (chosen ? (chosen.team || chosen.profile_id) : "Оригинал") + ", вариантов " + entries.length + ", мест " + pickerSlots.length + ")");
+    }
   }
 }
 
