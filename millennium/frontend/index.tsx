@@ -644,20 +644,7 @@ function selectProfile(appId: string, profileId: string): void {
   renderPicker();
 }
 
-function positionFixedPicker(slot: { kind: string; root: HTMLElement; heading: HTMLElement }): void {
-  if (slot.kind !== "modal") return;
-  try {
-    const rect = slot.heading.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) return;
-    slot.root.style.position = "fixed";
-    slot.root.style.left = Math.round(rect.right - 190) + "px";
-    slot.root.style.top = Math.round(rect.top + 30) + "px";
-    slot.root.style.zIndex = "2147483000";
-    slot.root.style.margin = "0";
-  } catch (err) {}
-}
-
-function buildPicker(doc: Document, heading: HTMLElement, kind: string, appId: string, entries: CatalogEntry[], chosen: CatalogEntry | null, chosenId: string): void {
+function buildPicker(doc: Document, heading: HTMLElement, kind: string, appId: string, entries: CatalogEntry[], chosen: CatalogEntry | null, chosenId: string, slotKey: string): void {
   ensureStyle(doc);
   const root = doc.createElement("span");
   root.className = "achloc-picker";
@@ -724,10 +711,14 @@ function buildPicker(doc: Document, heading: HTMLElement, kind: string, appId: s
   };
   doc.addEventListener("click", closeOnOutside);
   root.appendChild(button);
-  const slot = { kind, root, menu, key: appId + "|" + chosenId, heading };
+  const slot = { kind, root, menu, key: slotKey, heading };
   if (kind === "modal") {
-    doc.body.appendChild(root);
-    positionFixedPicker(slot);
+    root.style.display = "flex";
+    root.style.alignItems = "center";
+    root.style.width = "fit-content";
+    root.style.margin = "0 0 8px 0";
+    if (heading.parentNode) heading.parentNode.insertBefore(root, heading);
+    else doc.body.appendChild(root);
   } else if (heading.parentNode) {
     heading.parentNode.insertBefore(root, heading.nextSibling);
   }
@@ -747,25 +738,49 @@ function isVisibleEl(el: Element): boolean {
 function findModalPickerTarget(doc: Document): HTMLElement | null {
   const all: Element[] = doc.querySelectorAll ? Array.from(doc.querySelectorAll("*")) : [];
   const markerRe = /^(глобальная статистика|global stats|global statistics|закрепить достижения|pin achievement|pin achievements)$/i;
+  let modal: Element | null = null;
   for (const el of all) {
     if (!isVisibleEl(el)) continue;
     const t = (el.textContent || "").replace(/\s+/g, " ").trim();
     if (!t || t.length > 50 || !markerRe.test(t)) continue;
     let cur: Element | null = el.parentElement;
-    let best: Element | null = null;
     for (let i = 0; i < 12 && cur; i++) {
       if (isVisibleEl(cur)) {
         const r = cur.getBoundingClientRect();
         if (r.width >= 650 && r.height >= 350) {
-          best = cur;
+          modal = cur;
           break;
         }
       }
       cur = cur.parentElement;
     }
-    if (best) return best as HTMLElement;
+    if (modal) break;
   }
-  return null;
+  if (!modal) return null;
+  const headingRe = /^(полученные достижения|неполученные достижения|unlocked achievements|locked achievements)(\s*\(\d+\))?$/i;
+  let best: HTMLElement | null = null;
+  let bestTop = Number.POSITIVE_INFINITY;
+  for (const node of Array.from(modal.querySelectorAll("*"))) {
+    if (!isVisibleEl(node)) continue;
+    const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+    if (!text || text.length > 60 || !headingRe.test(text)) continue;
+    const hasChild = Array.from(node.children || []).some((c) => headingRe.test((c.textContent || "").replace(/\s+/g, " ").trim()));
+    if (hasChild) continue;
+    const top = node.getBoundingClientRect().top;
+    if (top < bestTop) {
+      bestTop = top;
+      best = node as HTMLElement;
+    }
+  }
+  if (best) return best;
+  // Fallback: insert before the first block inside the modal.
+  const search = modal.querySelector("input");
+  if (search) {
+    let cur: Element | null = search.parentElement;
+    while (cur && cur.parentElement && cur.parentElement !== modal) cur = cur.parentElement;
+    if (cur) return cur as HTMLElement;
+  }
+  return modal as HTMLElement;
 }
 
 function renderPicker(): void {
@@ -783,7 +798,6 @@ function renderPicker(): void {
   }
   const chosen = selectEntry(appId, config.language);
   const chosenId = chosen ? String(chosen.profile_id) : ORIGINAL_PROFILE;
-  applySelectionToDom(appId);
   const mainHeading = findAchievementsHeading(doc);
   const modalHeading = findModalPickerTarget(doc);
   const targets: Array<{ kind: string; heading: HTMLElement }> = [];
@@ -794,13 +808,11 @@ function renderPicker(): void {
   const expectedKey = appId + "|" + chosenId + "|" + entries.map((e) => e.profile_id + ":" + (e.team || "")).join(",");
   const same = pickerSlots.length === targets.length &&
     targets.every((t, i) => pickerSlots[i] && pickerSlots[i].key === expectedKey && pickerSlots[i].kind === t.kind && pickerSlots[i].root.isConnected && pickerSlots[i].menu.isConnected);
-  if (same) {
-    for (const slot of pickerSlots) positionFixedPicker(slot);
-    return;
-  }
+  if (same) return;
+  applySelectionToDom(appId);
   removePicker();
   for (const target of targets) {
-    buildPicker(doc, target.heading, target.kind, appId, entries, chosen, chosenId);
+    buildPicker(doc, target.heading, target.kind, appId, entries, chosen, chosenId, expectedKey);
   }
   if (pickerSlots.length) {
     const diagKey = "shown:" + expectedKey + ":" + targets.map((t) => t.kind).join(",");
