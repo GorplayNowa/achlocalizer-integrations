@@ -71,7 +71,7 @@
   }
 
   function renderPicker() {
-    if (currentEntries.length <= 1) {
+    if (currentEntries.length < 1) {
       removePicker();
       return;
     }

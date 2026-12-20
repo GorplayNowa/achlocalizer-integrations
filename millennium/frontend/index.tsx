@@ -385,6 +385,7 @@ export function translateSteamSchema(appId: string, _language: string, schema: S
 let pickerEl: HTMLElement | null = null;
 let pickerKey = "";
 let pickerTimer: ReturnType<typeof setTimeout> | null = null;
+let pickerDiag = "";
 let pickerObserver: MutationObserver | null = null;
 
 function pageAppId(): string {
@@ -441,12 +442,27 @@ function ensureStyle(doc: Document): void {
 }
 
 function findAchievementsHeading(doc: Document): HTMLElement | null {
-  const candidates: Element[] = doc.querySelectorAll ? Array.from(doc.querySelectorAll("h1,h2,h3,h4")) : [];
+  const pattern = /^(Достижения|Achievements)(\s*[:(].*)?$/i;
+  const candidates: Element[] = doc.querySelectorAll
+    ? Array.from(doc.querySelectorAll("h1,h2,h3,h4,div,span,p"))
+    : [];
+  let best: HTMLElement | null = null;
   for (const node of candidates) {
     const text = (node.textContent || "").trim();
-    if (/^(Достижения|Achievements)(\s*[:(].*)?$/i.test(text)) return node as HTMLElement;
+    if (!text || text.length > 80 || !pattern.test(text)) continue;
+    let deeper = false;
+    for (const child of Array.from(node.children || [])) {
+      const childText = (child.textContent || "").trim();
+      if (childText && childText.length <= 80 && pattern.test(childText)) {
+        deeper = true;
+        break;
+      }
+    }
+    if (!deeper) {
+      if (!best || text.length < (best.textContent || "").trim().length) best = node as HTMLElement;
+    }
   }
-  return null;
+  return best;
 }
 
 function removePicker(): void {
@@ -478,6 +494,10 @@ function renderPicker(): void {
   const heading = findAchievementsHeading(doc);
   if (!heading || !heading.parentNode) {
     removePicker();
+    if (pickerDiag !== "no-heading:" + appId) {
+      pickerDiag = "no-heading:" + appId;
+      console.info("[AchLocalizer] picker: заголовок достижений не найден (app " + appId + ", вариантов " + entries.length + ")");
+    }
     return;
   }
   ensureStyle(doc);
@@ -669,7 +689,13 @@ const PluginIcon = () => (
 export default definePlugin(() => {
   void initializePlugin();
   const g = globalThis as any;
-  if (g.document && g.document.readyState !== "loading") updatePicker();
+  console.info("[AchLocalizer] picker init: document=" + Boolean(g.document) + ", ready=" + (g.document && g.document.readyState));
+  if (g.document) {
+    updatePicker();
+    if (g.document.readyState === "loading") {
+      g.document.addEventListener("DOMContentLoaded", () => updatePicker(), { once: true });
+    }
+  }
   return {
     title: "AchLocalizer",
     icon: <PluginIcon />,
