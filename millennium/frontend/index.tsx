@@ -360,8 +360,15 @@ export function reloadConfig(enabled: boolean, language: string, catalogUrl: str
  * Must be synchronous: return the (mutated) schema object or the original one.
  */
 /** @ffi */
-export function translateSteamSchema(appId: string, _language: string, schema: SteamSchemaData): SteamSchemaData {
+export function translateSteamSchema(appId: string, _language: string, schema: SteamSchemaData, doc?: Document | null): SteamSchemaData {
   if (!config.enabled || !schema) return schema;
+  if (doc && doc !== mainDoc) {
+    mainDoc = doc;
+    let sample = "";
+    try { sample = String(doc.body && doc.body.innerText || "").slice(0, 80).replace(/\s+/g, " "); } catch (err) {}
+    console.info("[AchLocalizer] main document: title=" + String(doc.title) + " text=" + sample);
+    updatePicker();
+  }
   const key = String(appId);
   if (key && lastSchemaAppId !== key) {
     lastSchemaAppId = key;
@@ -384,6 +391,19 @@ export function translateSteamSchema(appId: string, _language: string, schema: S
 
 // ----------------------------------------------------------------------
 // Inline profile picker next to the achievements block
+
+/** @ffi */
+export function registerMainDocument(doc: Document | null): void {
+  if (!doc) { console.info("[AchLocalizer] registerMainDocument: no doc"); return; }
+  if (doc === mainDoc) return;
+  mainDoc = doc;
+  let sample = "";
+  try { sample = String(doc.body && doc.body.innerText || "").slice(0, 80).replace(/\s+/g, " "); } catch (err) {}
+  console.info("[AchLocalizer] registerMainDocument: title=" + String(doc.title) + " text=" + sample);
+  updatePicker();
+}
+
+
 // ----------------------------------------------------------------------
 
 let pickerEl: HTMLElement | null = null;
@@ -391,20 +411,28 @@ let pickerKey = "";
 let pickerTimer: ReturnType<typeof setTimeout> | null = null;
 let pickerDiag = "";
 let lastSchemaAppId = "";
+let mainDoc: Document | null = null;
 let pickerObserver: MutationObserver | null = null;
+let pickerPoll: ReturnType<typeof setInterval> | null = null;
 
 function pageAppId(): string {
   try {
     const g = globalThis as any;
-    const href = String((g.location && g.location.href) || "");
+    const root = mainDoc || g.document;
+    const href = String((root && root.defaultView && root.defaultView.location && root.defaultView.location.href) || (g.location && g.location.href) || "");
     let m = href.match(/\/apps\/(\d+)/);
     if (m) return m[1];
-    const root = g.document;
     if (!root) return lastSchemaAppId;
     const attr = root.querySelector && root.querySelector("[data-appid]");
     if (attr) {
       const id = attr.getAttribute("data-appid");
       if (id && /^\d+$/.test(id)) return id;
+    }
+    const links = (root.querySelectorAll && root.querySelectorAll("a[href]")) || [];
+    for (const a of links) {
+      const hrefAttr = String(a.getAttribute("href") || "");
+      m = hrefAttr.match(/\/app\/(\d+)/) || hrefAttr.match(/\/apps\/(\d+)/);
+      if (m) return m[1];
     }
     const imgs = (root.querySelectorAll && root.querySelectorAll("img")) || [];
     for (const img of imgs) {
@@ -455,7 +483,7 @@ function findAchievementsHeading(doc: Document): HTMLElement | null {
     return /^(достижения|achievements)(\s*[:(].*)?$/.test(text);
   };
   const candidates: Element[] = doc.querySelectorAll
-    ? Array.from(doc.querySelectorAll("h1,h2,h3,h4,div,span,p"))
+    ? Array.from(doc.querySelectorAll("*"))
     : [];
   let best: HTMLElement | null = null;
   for (const node of candidates) {
@@ -483,7 +511,7 @@ function removePicker(): void {
 }
 
 function renderPicker(): void {
-  const doc = (globalThis as any).document as Document | undefined;
+  const doc = mainDoc || ((globalThis as any).document as Document | undefined);
   if (!doc) return;
   const appId = pageAppId();
   if (!appId || !config.enabled) {
@@ -491,7 +519,7 @@ function renderPicker(): void {
     return;
   }
   const entries = pickerEntries(appId);
-  if (entries.length <= 1) {
+  if (entries.length < 1) {
     removePicker();
     return;
   }
@@ -505,10 +533,6 @@ function renderPicker(): void {
   const heading = findAchievementsHeading(doc);
   if (!heading || !heading.parentNode) {
     removePicker();
-    if (pickerDiag !== "no-heading:" + appId) {
-      pickerDiag = "no-heading:" + appId;
-      console.info("[AchLocalizer] picker: заголовок достижений не найден (app " + appId + ", вариантов " + entries.length + ")");
-    }
     return;
   }
   ensureStyle(doc);
@@ -535,6 +559,10 @@ function renderPicker(): void {
       appChoices[appId] = String(entry.profile_id);
       saveChoices();
       console.info("[AchLocalizer] выбран перевод " + appId + ": " + entry.profile_id);
+      try {
+        const win = doc.defaultView;
+        if (win && win.location && typeof win.location.reload === "function") { win.location.reload(); return; }
+      } catch (err) {}
       scheduleUiRefresh(true);
     });
     menu.appendChild(item);
@@ -563,7 +591,7 @@ function updatePicker(): void {
     console.warn("[AchLocalizer] picker failed", err);
   }
   const g = globalThis as any;
-  if (!pickerObserver && g.MutationObserver && g.document && g.document.body) {
+  if (!pickerObserver && typeof g.MutationObserver === "function" && mainDoc && mainDoc.body) {
     pickerObserver = new g.MutationObserver(() => {
       if (pickerTimer) return;
       pickerTimer = setTimeout(() => {
@@ -574,8 +602,15 @@ function updatePicker(): void {
       }, 120);
     });
     try {
-      pickerObserver.observe(g.document.body, { childList: true, subtree: true });
+      pickerObserver.observe(mainDoc.body, { childList: true, subtree: true });
     } catch (err) {}
+  }
+  if (!pickerPoll) {
+    pickerPoll = setInterval(() => {
+      try {
+        renderPicker();
+      } catch (err) {}
+    }, 500);
   }
 }
 
@@ -703,14 +738,7 @@ const PluginIcon = () => (
 
 export default definePlugin(() => {
   void initializePlugin();
-  const g = globalThis as any;
-  console.info("[AchLocalizer] picker init: document=" + Boolean(g.document) + ", ready=" + (g.document && g.document.readyState));
-  if (g.document) {
-    updatePicker();
-    if (g.document.readyState === "loading") {
-      g.document.addEventListener("DOMContentLoaded", () => updatePicker(), { once: true });
-    }
-  }
+  if (mainDoc) updatePicker();
   return {
     title: "AchLocalizer",
     icon: <PluginIcon />,

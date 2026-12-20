@@ -38,7 +38,7 @@ def check_lua() -> None:
     assert lua.globals().TEST_STATE.ready == 1
     cfg = json.loads(lua.globals().getConfigJson())
     assert cfg["enabled"] is True and cfg["language"] == "russian", cfg
-    assert cfg["catalogUrl"].endswith("/v1/index.json")
+    assert cfg["catalogUrl"].endswith("/v2/index.json")
 
     # Frontend is not loaded yet -> config change must not call frontend.
     lua.execute('require("millennium").test_change("language", "russian")')
