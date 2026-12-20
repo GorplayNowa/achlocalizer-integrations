@@ -4,12 +4,15 @@ import {
   DEFAULT_CATALOG_URL,
   OFFICIAL_CATALOG_PREFIX,
   applySchemaTranslations,
+  listCatalogEntries,
   resolveCatalogUrl,
+  selectCatalogEntry,
   sha256Hex,
   validateIndex,
   validateTranslation,
   verifyIndexSignature,
   type CatalogEntry,
+  type CatalogIndex,
   type SteamSchemaData,
   type TranslationMap,
 } from "./catalog";
@@ -38,15 +41,20 @@ const LANGUAGES: Array<[string, string]> = [
 interface PluginConfig {
   enabled: boolean;
   language: string;
+  defaultProfile: string;
   catalogUrl: string;
 }
 
 let config: PluginConfig = {
   enabled: true,
   language: "russian",
+  defaultProfile: "",
   catalogUrl: DEFAULT_CATALOG_URL,
 };
-let translations: Record<string, TranslationMap> = {};
+let indexData: CatalogIndex | null = null;
+let translations: Record<string, Record<string, TranslationMap>> = {};
+let installedProfiles: Record<string, string> = {};
+let appChoices: Record<string, string> = {};
 let statusText = "Загрузка настроек…";
 let loadGeneration = 0;
 let activeLoadKey = "";
@@ -56,8 +64,10 @@ let cacheSaved = false;
 let reloadScheduled = false;
 let pendingSchemas: Array<{ appId: string; schema: SteamSchemaData }> = [];
 
-const CACHE_KEY = "achlocalizer.translations.v1";
+const CACHE_KEY = "achlocalizer.translations.v2";
+const CHOICES_KEY = "achlocalizer.appChoices.v1";
 const RELOAD_GUARD_KEY = "achlocalizer.reloadGuard.v1";
+const STYLE_ID = "achlocalizer-picker-style";
 
 function errorText(err: any): string {
   return err && err.message ? String(err.message) : String(err);
@@ -72,11 +82,37 @@ function storage(): Storage | null {
   }
 }
 
+function loadChoices(): Record<string, string> {
+  const s = storage();
+  if (!s) return {};
+  try {
+    const data = JSON.parse(s.getItem(CHOICES_KEY) || "{}");
+    return data && typeof data === "object" ? data : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function saveChoices(): void {
+  const s = storage();
+  if (!s) return;
+  try {
+    s.setItem(CHOICES_KEY, JSON.stringify(appChoices));
+  } catch (err) {
+    console.warn("[AchLocalizer] не удалось сохранить выбор команды", err);
+  }
+}
+
 function configKey(cfg: PluginConfig): string {
   return cfg.language.toLowerCase() + "|" + cfg.catalogUrl;
 }
 
-function readCache(cfg: PluginConfig): Record<string, TranslationMap> | null {
+interface CachedCatalog {
+  index: CatalogIndex;
+  translations: Record<string, Record<string, TranslationMap>>;
+}
+
+function readCache(cfg: PluginConfig): CachedCatalog | null {
   const s = storage();
   if (!s) return null;
   try {
@@ -85,31 +121,33 @@ function readCache(cfg: PluginConfig): Record<string, TranslationMap> | null {
     const parsed = JSON.parse(raw);
     if (
       !parsed ||
-      parsed.version !== 1 ||
+      parsed.version !== 2 ||
       String(parsed.catalogUrl || "") !== cfg.catalogUrl ||
       String(parsed.language || "").toLowerCase() !== cfg.language.toLowerCase() ||
+      !parsed.index ||
       !parsed.translations ||
       typeof parsed.translations !== "object"
     ) {
       return null;
     }
-    return parsed.translations as Record<string, TranslationMap>;
+    return { index: validateIndex(parsed.index), translations: parsed.translations };
   } catch (err) {
     return null;
   }
 }
 
-function writeCache(cfg: PluginConfig, maps: Record<string, TranslationMap>): boolean {
+function writeCache(cfg: PluginConfig, index: CatalogIndex, maps: Record<string, Record<string, TranslationMap>>): boolean {
   const s = storage();
   if (!s) return false;
   try {
     s.setItem(
       CACHE_KEY,
       JSON.stringify({
-        version: 1,
+        version: 2,
         catalogUrl: cfg.catalogUrl,
         language: cfg.language.toLowerCase(),
         savedAt: new Date().toISOString(),
+        index,
         translations: maps,
       })
     );
@@ -122,16 +160,31 @@ function writeCache(cfg: PluginConfig, maps: Record<string, TranslationMap>): bo
 
 function useCachedTranslations(cfg: PluginConfig): boolean {
   const key = configKey(cfg);
-  if (translationsKey === key) return Object.keys(translations).length > 0;
+  if (translationsKey === key) return Boolean(indexData) && Object.keys(translations).length > 0;
   const cached = readCache(cfg);
-  translations = cached || {};
+  indexData = cached ? cached.index : null;
+  translations = cached ? cached.translations : {};
   translationsKey = key;
   if (cached) {
-    const games = Object.keys(cached).length;
+    const games = Object.keys(cached.translations).length;
     console.info("[AchLocalizer] кэш каталога: " + games + " (" + cfg.language + ")");
     return games > 0;
   }
   return false;
+}
+
+function selectEntry(appId: string, language: string): CatalogEntry | null {
+  if (!indexData) return null;
+  return selectCatalogEntry(indexData, appId, language, {
+    appChoice: appChoices[appId],
+    defaultProfile: config.defaultProfile,
+    installedProfile: installedProfiles[appId],
+  });
+}
+
+function mapForEntry(entry: CatalogEntry | null): TranslationMap | null {
+  if (!entry) return null;
+  return (translations[String(entry.app_id)] || {})[String(entry.profile_id)] || null;
 }
 
 function applyPendingSchemas(): void {
@@ -139,7 +192,7 @@ function applyPendingSchemas(): void {
   let applied = 0;
   const left: Array<{ appId: string; schema: SteamSchemaData }> = [];
   for (const item of pendingSchemas) {
-    const map = translations[item.appId];
+    const map = mapForEntry(selectEntry(item.appId, config.language));
     if (map) {
       applySchemaTranslations(item.schema, map);
       applied += 1;
@@ -150,19 +203,21 @@ function applyPendingSchemas(): void {
   pendingSchemas = left;
   if (applied > 0) {
     console.info("[AchLocalizer] перевод применён к уже открытым схемам: " + applied);
-    scheduleUiRefresh();
+    scheduleUiRefresh(false);
   }
 }
 
-function scheduleUiRefresh(): void {
-  if (reloadScheduled || !cacheSaved) return;
+function scheduleUiRefresh(force: boolean): void {
+  if (reloadScheduled || (!cacheSaved && !force)) return;
   const g = globalThis as any;
-  try {
-    const session = g.sessionStorage;
-    if (session && session.getItem(RELOAD_GUARD_KEY)) return;
-    if (session) session.setItem(RELOAD_GUARD_KEY, "1");
-  } catch (err) {
-    return;
+  if (!force) {
+    try {
+      const session = g.sessionStorage;
+      if (session && session.getItem(RELOAD_GUARD_KEY)) return;
+      if (session) session.setItem(RELOAD_GUARD_KEY, "1");
+    } catch (err) {
+      return;
+    }
   }
   reloadScheduled = true;
   setTimeout(() => {
@@ -175,8 +230,6 @@ function scheduleUiRefresh(): void {
 }
 
 async function fetchText(url: string): Promise<string> {
-  // Прямой fetch в CEF Steam UI быстрый и параллельный; Lua backend — запасной путь
-  // (и для окружений, где внешний fetch ограничен CSP/CORS).
   if (typeof fetch === "function") {
     try {
       const response = await fetch(url, { cache: "no-store", credentials: "omit", redirect: "follow" });
@@ -209,7 +262,7 @@ async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T) => Pr
   return results;
 }
 
-// Синхронно поднимаем последний проверенный кэш ещё до первого разбора схемы Steam.
+appChoices = loadChoices();
 useCachedTranslations(config);
 
 async function loadTranslations(cfg: PluginConfig, key: string): Promise<void> {
@@ -237,7 +290,7 @@ async function loadTranslations(cfg: PluginConfig, key: string): Promise<void> {
     const entries = index.entries.filter(
       (entry) => String(entry.language || "").toLowerCase() === cfg.language.toLowerCase()
     );
-    const next: Record<string, TranslationMap> = {};
+    const next: Record<string, Record<string, TranslationMap>> = {};
     await mapLimit(entries, 8, async (entry: CatalogEntry) => {
       const url = resolveCatalogUrl(cfg.catalogUrl, index.base_url, entry.path);
       const text = await fetchText(url);
@@ -248,20 +301,24 @@ async function loadTranslations(cfg: PluginConfig, key: string): Promise<void> {
       }
       const data = JSON.parse(text);
       const map = validateTranslation(data, entry);
-      next[String(entry.app_id)] = map;
+      const appId = String(entry.app_id);
+      if (!next[appId]) next[appId] = {};
+      next[appId][String(entry.profile_id)] = map;
     });
     if (generation !== loadGeneration) return;
+    indexData = index;
     translations = next;
     translationsKey = key;
     loadedKey = key;
     activeLoadKey = "";
-    cacheSaved = writeCache(cfg, next);
+    cacheSaved = writeCache(cfg, index, next);
     const games = Object.keys(translations).length;
     statusText = games
       ? "Загружено переводов: " + games + " (" + cfg.language + ")"
       : "В каталоге пока нет переводов на языке " + cfg.language;
     console.info("[AchLocalizer] " + statusText);
     if (pendingSchemas.length) applyPendingSchemas();
+    updatePicker();
   } catch (err) {
     if (generation !== loadGeneration) return;
     activeLoadKey = "";
@@ -273,22 +330,24 @@ async function loadTranslations(cfg: PluginConfig, key: string): Promise<void> {
 }
 
 /** @ffi */
-export function reloadConfig(enabled: boolean, language: string, catalogUrl: string): void {
+export function reloadConfig(enabled: boolean, language: string, catalogUrl: string, defaultProfile?: string): void {
   config = {
     enabled: enabled !== false,
     language: String(language || "russian"),
+    defaultProfile: String(defaultProfile || ""),
     catalogUrl: String(catalogUrl || DEFAULT_CATALOG_URL),
   };
   const key = configKey(config);
   useCachedTranslations(config);
+  updatePicker();
   if (!config.enabled) {
     statusText = "Переводы выключены";
     return;
   }
   if (key === loadedKey || key === activeLoadKey) {
-    const games = Object.keys(translations).length;
-    if (games && (key === translationsKey && !loadedKey)) {
-      statusText = "Кэш: " + games + " (" + config.language + "), обновление…";
+    if (!loadedKey) {
+      const games = Object.keys(translations).length;
+      if (games) statusText = "Кэш: " + games + " (" + config.language + "), обновление…";
     }
     return;
   }
@@ -304,7 +363,7 @@ export function reloadConfig(enabled: boolean, language: string, catalogUrl: str
 export function translateSteamSchema(appId: string, _language: string, schema: SteamSchemaData): SteamSchemaData {
   if (!config.enabled || !schema) return schema;
   const key = String(appId);
-  const map = translations[key];
+  const map = mapForEntry(selectEntry(key, config.language));
   if (!map) {
     if (
       schema &&
@@ -319,33 +378,232 @@ export function translateSteamSchema(appId: string, _language: string, schema: S
   return applySchemaTranslations(schema, map);
 }
 
+// ----------------------------------------------------------------------
+// Inline profile picker next to the achievements block
+// ----------------------------------------------------------------------
+
+let pickerEl: HTMLElement | null = null;
+let pickerKey = "";
+let pickerTimer: ReturnType<typeof setTimeout> | null = null;
+let pickerObserver: MutationObserver | null = null;
+
+function pageAppId(): string {
+  try {
+    const g = globalThis as any;
+    const href = String((g.location && g.location.href) || "");
+    let m = href.match(/\/apps\/(\d+)/);
+    if (m) return m[1];
+    const root = g.document;
+    if (!root) return "";
+    const attr = root.querySelector && root.querySelector("[data-appid]");
+    if (attr) {
+      const id = attr.getAttribute("data-appid");
+      if (id && /^\d+$/.test(id)) return id;
+    }
+    const imgs = (root.querySelectorAll && root.querySelectorAll("img")) || [];
+    for (const img of imgs) {
+      const src = String(img.getAttribute("src") || img.src || "");
+      m = src.match(/\/apps\/(\d+)\//) || src.match(/apps\/(\d+)\//);
+      if (m) return m[1];
+    }
+    const all = (root.querySelectorAll && root.querySelectorAll("*")) || [];
+    for (const el of all) {
+      const style = String(el.getAttribute && (el.getAttribute("style") || ""));
+      m = style.match(/\/apps\/(\d+)\//);
+      if (m) return m[1];
+    }
+  } catch (err) {
+    return "";
+  }
+  return "";
+}
+
+function pickerEntries(appId: string): CatalogEntry[] {
+  if (!indexData) return [];
+  return listCatalogEntries(indexData, appId, config.language);
+}
+
+function ensureStyle(doc: Document): void {
+  if (doc.getElementById && doc.getElementById(STYLE_ID)) return;
+  const style = doc.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = `
+.achloc-picker{position:relative;display:inline-flex;align-items:center;margin-left:8px;font:inherit;color:inherit;vertical-align:middle;z-index:5}
+.achloc-picker-btn{all:unset;box-sizing:border-box;font:inherit;color:inherit;cursor:pointer;padding:2px 8px;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;line-height:1.4}
+.achloc-picker-btn:hover,.achloc-picker-btn:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent);outline:none}
+.achloc-picker-menu{position:absolute;top:100%;left:0;margin-top:4px;min-width:140px;padding:4px 0;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:var(--achloc-menu-bg,var(--gpBackground-color,var(--dp-color-background,#1f232b)));color:inherit;box-shadow:var(--achloc-menu-shadow,0 4px 16px rgba(0,0,0,.35));z-index:9999;display:none}
+.achloc-picker-menu.open{display:block}
+.achloc-picker-item{all:unset;display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;padding:4px 12px;cursor:pointer;white-space:nowrap}
+.achloc-picker-item:hover,.achloc-picker-item:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent);outline:none}
+.achloc-picker-item[aria-checked="true"]{font-weight:700}
+`;
+  (doc.head || doc.documentElement).appendChild(style);
+}
+
+function findAchievementsHeading(doc: Document): HTMLElement | null {
+  const candidates: Element[] = doc.querySelectorAll ? Array.from(doc.querySelectorAll("h1,h2,h3,h4")) : [];
+  for (const node of candidates) {
+    const text = (node.textContent || "").trim();
+    if (/^(Достижения|Achievements)(\s*[:(].*)?$/i.test(text)) return node as HTMLElement;
+  }
+  return null;
+}
+
+function removePicker(): void {
+  if (pickerEl && pickerEl.parentNode) pickerEl.parentNode.removeChild(pickerEl);
+  pickerEl = null;
+  pickerKey = "";
+}
+
+function renderPicker(): void {
+  const doc = (globalThis as any).document as Document | undefined;
+  if (!doc) return;
+  const appId = pageAppId();
+  if (!appId || !config.enabled) {
+    removePicker();
+    return;
+  }
+  const entries = pickerEntries(appId);
+  if (entries.length <= 1) {
+    removePicker();
+    return;
+  }
+  const chosen = selectEntry(appId, config.language);
+  if (!chosen) {
+    removePicker();
+    return;
+  }
+  const key = appId + "|" + chosen.profile_id + "|" + entries.map((e) => e.profile_id + ":" + (e.team || "")).join(",");
+  if (pickerEl && pickerEl.isConnected && pickerKey === key) return;
+  const heading = findAchievementsHeading(doc);
+  if (!heading || !heading.parentNode) {
+    removePicker();
+    return;
+  }
+  ensureStyle(doc);
+  removePicker();
+  const root = doc.createElement("span");
+  root.className = "achloc-picker";
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.className = "achloc-picker-btn";
+  button.textContent = (chosen.team || chosen.profile_id) + " ▾";
+  const menu = doc.createElement("span");
+  menu.className = "achloc-picker-menu";
+  for (const entry of entries) {
+    const item = doc.createElement("button");
+    item.type = "button";
+    item.className = "achloc-picker-item";
+    item.setAttribute("role", "menuitemradio");
+    item.setAttribute("aria-checked", String(entry.profile_id === chosen.profile_id));
+    item.textContent = entry.team || entry.profile_id;
+    item.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      menu.classList.remove("open");
+      appChoices[appId] = String(entry.profile_id);
+      saveChoices();
+      console.info("[AchLocalizer] выбран перевод " + appId + ": " + entry.profile_id);
+      scheduleUiRefresh(true);
+    });
+    menu.appendChild(item);
+  }
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    menu.classList.toggle("open");
+  });
+  doc.addEventListener("click", () => menu.classList.remove("open"));
+  root.appendChild(button);
+  root.appendChild(menu);
+  heading.parentNode.insertBefore(root, heading.nextSibling);
+  pickerEl = root;
+  pickerKey = key;
+}
+
+function updatePicker(): void {
+  try {
+    renderPicker();
+  } catch (err) {
+    console.warn("[AchLocalizer] picker failed", err);
+  }
+  const g = globalThis as any;
+  if (!pickerObserver && g.MutationObserver && g.document && g.document.body) {
+    pickerObserver = new g.MutationObserver(() => {
+      if (pickerTimer) return;
+      pickerTimer = setTimeout(() => {
+        pickerTimer = null;
+        try {
+          renderPicker();
+        } catch (err) {}
+      }, 120);
+    });
+    try {
+      pickerObserver.observe(g.document.body, { childList: true, subtree: true });
+    } catch (err) {}
+  }
+}
+
 export function currentStatus(): string {
   return statusText;
 }
 
+export function profilesJson(): string {
+  return JSON.stringify({
+    profiles: indexData ? indexData.profiles : {},
+  });
+}
+
 async function initializePlugin(): Promise<void> {
+  try {
+    const rawInstalled = await backend.getInstalledProfiles();
+    const parsedInstalled = typeof rawInstalled === "string" ? JSON.parse(rawInstalled) : rawInstalled;
+    installedProfiles = parsedInstalled && typeof parsedInstalled === "object" ? parsedInstalled : {};
+  } catch (err) {
+    installedProfiles = {};
+  }
   try {
     const raw = await backend.getConfigJson();
     const stored = typeof raw === "string" ? JSON.parse(raw) : raw;
-    reloadConfig(stored.enabled, stored.language, stored.catalogUrl);
+    reloadConfig(stored.enabled, stored.language, stored.catalogUrl, stored.defaultProfile || "");
   } catch (err) {
     console.error("[AchLocalizer] failed to read backend config", err);
-    reloadConfig(true, "russian", DEFAULT_CATALOG_URL);
+    reloadConfig(true, "russian", DEFAULT_CATALOG_URL, "");
   }
 }
 
 function SettingsContent() {
   const [enabled, setEnabled] = usePluginConfig<boolean>("enabled");
   const [language, setLanguage] = usePluginConfig<string>("language");
+  const [defaultProfile, setDefaultProfile] = usePluginConfig<string>("defaultProfile");
   const [catalogUrl, setCatalogUrl] = usePluginConfig<string>("catalogUrl");
   const [status, setStatus] = useState(statusText);
+  const [profiles, setProfiles] = useState<Record<string, any>>({});
   useEffect(() => {
-    const timer = setInterval(() => setStatus(currentStatus()), 1000);
+    const timer = setInterval(() => {
+      setStatus(currentStatus());
+      try {
+        const parsed = JSON.parse(profilesJson());
+        setProfiles(parsed.profiles || {});
+      } catch (err) {}
+    }, 1000);
     return () => clearInterval(timer);
   }, []);
   const isEnabled = enabled !== false;
   const currentLanguage = language ?? "russian";
   const currentUrl = catalogUrl ?? DEFAULT_CATALOG_URL;
+  const currentDefault = defaultProfile ?? "";
+  const profileIds = Object.keys(profiles).sort((a, b) => {
+    const pa = profiles[a] || {}, pb = profiles[b] || {};
+    return (
+      String(pa.created_at || "").localeCompare(String(pb.created_at || "")) ||
+      String(pa.team || a).localeCompare(String(pb.team || b), "ru") ||
+      a.localeCompare(b)
+    );
+  });
+  const languageProfiles = profileIds.filter(
+    (id) => String((profiles[id] && profiles[id].language) || "").toLowerCase() === currentLanguage.toLowerCase()
+  );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "6px", padding: "4px 0" }}>
       <Field
@@ -353,25 +611,31 @@ function SettingsContent() {
         description="Подменять названия и описания достижений из общего каталога AchLocalizer в интерфейсе Steam."
         bottomSeparator="standard"
       >
-        <input
-          type="checkbox"
-          checked={isEnabled}
-          onChange={(event) => setEnabled(event.target.checked)}
-        />
+        <input type="checkbox" checked={isEnabled} onChange={(event) => setEnabled(event.target.checked)} />
       </Field>
       <Field
         label="Язык перевода"
         description="Переводы какого языка показывать (независимо от языка интерфейса Steam)."
         bottomSeparator="standard"
       >
-        <select
-          value={currentLanguage}
-          onChange={(event) => setLanguage(event.target.value)}
-          style={{ minWidth: "220px" }}
-        >
+        <select value={currentLanguage} onChange={(event) => setLanguage(event.target.value)} style={{ minWidth: "220px" }}>
           {LANGUAGES.map(([code, label]) => (
             <option key={code} value={code}>
               {label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field
+        label="Команда по умолчанию"
+        description="Приоритетнее установленного в Steam перевода; выбор на странице игры — ещё выше."
+        bottomSeparator="standard"
+      >
+        <select value={currentDefault} onChange={(event) => setDefaultProfile(event.target.value)} style={{ minWidth: "220px" }}>
+          <option value="">Авто (первый в списке)</option>
+          {languageProfiles.map((id) => (
+            <option key={id} value={id}>
+              {(profiles[id] && profiles[id].team) || id}
             </option>
           ))}
         </select>
@@ -391,8 +655,8 @@ function SettingsContent() {
       </Field>
       <Field label="Статус" description={status} bottomSeparator="none" />
       <div style={{ opacity: 0.65, fontSize: "12px", lineHeight: 1.45 }}>
-        Плагин не изменяет файлы Steam и не требует автономного режима. Изменения языка или
-        адреса каталога применяются после повторного открытия страницы достижений.
+        Плагин не изменяет файлы Steam и не требует автономного режима. Смена команды по умолчанию
+        применяется к играм без ручного выбора; выбор на странице достижений имеет приоритет.
       </div>
     </div>
   );
@@ -404,6 +668,8 @@ const PluginIcon = () => (
 
 export default definePlugin(() => {
   void initializePlugin();
+  const g = globalThis as any;
+  if (g.document && g.document.readyState !== "loading") updatePicker();
   return {
     title: "AchLocalizer",
     icon: <PluginIcon />,

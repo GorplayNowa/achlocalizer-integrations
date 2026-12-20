@@ -3,7 +3,7 @@ local millennium = require("millennium")
 local http = require("http")
 local cjson = require("json")
 
-local DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json"
+local DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json"
 
 local function config_value(key)
     local value = millennium.config.get(key)
@@ -12,6 +12,8 @@ local function config_value(key)
             value = true
         elseif key == "language" then
             value = "russian"
+        elseif key == "defaultProfile" then
+            value = ""
         elseif key == "catalogUrl" then
             value = DEFAULT_CATALOG_URL
         end
@@ -23,6 +25,7 @@ local function config_snapshot()
     return {
         enabled = config_value("enabled") == true,
         language = tostring(config_value("language") or "russian"),
+        defaultProfile = tostring(config_value("defaultProfile") or ""),
         catalogUrl = tostring(config_value("catalogUrl") or DEFAULT_CATALOG_URL),
     }
 end
@@ -62,3 +65,40 @@ function fetchText(url)
 end
 
 logger:info("AchLocalizer RPC functions registered")
+
+
+---@ffi
+---@return string JSON map app_id -> installed profile_id
+function getInstalledProfiles()
+    local result = {}
+    local base = os.getenv("LOCALAPPDATA")
+    if not base or base == "" then
+        return "{}"
+    end
+    local path = base .. "\\AchLocalizer\\installed.json"
+    local fh = io.open(path, "r")
+    if not fh then
+        return "{}"
+    end
+    local body = fh:read("*a")
+    fh:close()
+    local ok, decoded = pcall(cjson.decode, body or "")
+    if not ok or type(decoded) ~= "table" then
+        return "{}"
+    end
+    for app_id, info in pairs(decoded) do
+        if type(info) == "table" then
+            local profile_id = info.profile_id or info.profile
+            if type(profile_id) == "string" and profile_id ~= "" then
+                result[tostring(app_id)] = profile_id
+            end
+        elseif type(info) == "string" and info ~= "" then
+            result[tostring(app_id)] = info
+        end
+    end
+    local encoded_ok, encoded = pcall(cjson.encode, result)
+    if not encoded_ok then
+        return "{}"
+    end
+    return encoded
+end

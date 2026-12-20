@@ -3,7 +3,7 @@
   "use strict";
 
   const api = globalThis.browser ?? globalThis.chrome;
-  const DEFAULT_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json";
+  const DEFAULT_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json";
   const ALLOWED_BY_MANIFEST = new Set([
     "https://gorplaynowa.github.io",
     "https://cdn.jsdelivr.net",
@@ -15,7 +15,26 @@
   const language = el("language");
   const catalogUrl = el("catalogUrl");
   const cacheTtl = el("cacheTtl");
+  const defaultProfile = el("defaultProfile");
   const status = el("status");
+
+  function fillProfiles(settings, cachedIndex) {
+    const profiles = (cachedIndex && cachedIndex.profiles) || {};
+    const ids = Object.keys(profiles).sort((a, b) => {
+      const pa = profiles[a] || {}, pb = profiles[b] || {};
+      return String(pa.created_at || "").localeCompare(String(pb.created_at || "")) ||
+        String(pa.team || a).localeCompare(String(pb.team || b), "ru") || a.localeCompare(b);
+    });
+    defaultProfile.innerHTML = '<option value="">Авто (первый в списке)</option>';
+    for (const id of ids) {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = (profiles[id] && profiles[id].team) || id;
+      defaultProfile.appendChild(option);
+    }
+    const wanted = settings.defaultProfile || "";
+    if (wanted && ids.includes(wanted)) defaultProfile.value = wanted;
+  }
   const cacheInfo = el("cacheInfo");
 
   function setStatus(text, kind) {
@@ -30,9 +49,14 @@
   async function load() {
     const stored = await storageGet({ achloc_settings: null });
     const settings = Object.assign(
-      { enabled: true, language: "russian", catalogUrl: DEFAULT_URL, cacheTtlMinutes: 360 },
+      { enabled: true, language: "russian", defaultProfile: "", catalogUrl: DEFAULT_URL, cacheTtlMinutes: 360 },
       stored.achloc_settings || {}
     );
+    const all = await storageGet(null);
+    const latestKey = Object.keys(all)
+      .filter((k) => k.startsWith("achloc_index:"))
+      .sort((a, b) => ((all[b] && all[b].fetchedAt) || 0) - ((all[a] && all[a].fetchedAt) || 0))[0];
+    fillProfiles(settings, latestKey && all[latestKey] ? all[latestKey].data : null);
     enabled.checked = Boolean(settings.enabled);
     language.value = settings.language;
     catalogUrl.value = settings.catalogUrl;
@@ -104,6 +128,7 @@
     const settings = {
       enabled: enabled.checked,
       language: language.value,
+      defaultProfile: defaultProfile.value,
       catalogUrl: url.toString(),
       cacheTtlMinutes: Math.max(0, parseInt(cacheTtl.value, 10) || 360),
     };

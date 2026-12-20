@@ -19,7 +19,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const catalogRoot = process.env.ACHLOC_CATALOG_DIR
   ? path.resolve(process.env.ACHLOC_CATALOG_DIR)
   : path.resolve(here, "..", "..", "..", "achlocalizer-catalog");
-const catalogDir = path.join(catalogRoot, "catalog", "v1");
+const catalogDir = path.join(catalogRoot, "catalog", "v2");
 const indexPath = path.join(catalogDir, "index.json");
 if (!fs.existsSync(indexPath)) {
   console.log("catalog.test.mjs skipped: sibling achlocalizer-catalog is not available");
@@ -38,22 +38,22 @@ assert.strictEqual(translation.LOST_AT_SEA.description, "Попробовать 
 
 assert.strictEqual(
   resolveCatalogUrl(DEFAULT_CATALOG_URL, "", entry.path),
-  "https://gorplaynowa.github.io/achlocalizer-catalog/v1/games/925950/russian.json"
+  "https://gorplaynowa.github.io/achlocalizer-catalog/v2/teams/tdot-ru/games/925950.json"
 );
 assert.strictEqual(
   resolveCatalogUrl(DEFAULT_CATALOG_URL, "https://cdn.test/cat/", entry.path),
-  "https://cdn.test/cat/games/925950/russian.json"
+  "https://cdn.test/cat/teams/tdot-ru/games/925950.json"
 );
 
 // invalid documents
 assert.throws(() => validateIndex({ format: "x" }), /формат/);
 assert.throws(() => validateTranslation({ format: "x" }, entry), /формат/);
 assert.throws(
-  () => validateTranslation({ format: "achlocalizer-translation", format_version: 1, app_id: "620", language: "russian", entries: {} }, entry),
+  () => validateTranslation({ format: "achlocalizer-translation", format_version: 2, app_id: "620", profile_id: "tdot-ru", team: "TDoT", language: "russian", entries: {} }, entry),
   /App ID/
 );
 assert.throws(
-  () => validateTranslation({ format: "achlocalizer-translation", format_version: 1, app_id: "925950", language: "english", entries: {} }, entry),
+  () => validateTranslation({ format: "achlocalizer-translation", format_version: 2, app_id: "925950", language: "english", profile_id: "tdot-ru", team: "TDoT", entries: {} }, entry),
   /Язык/
 );
 

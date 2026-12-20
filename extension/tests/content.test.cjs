@@ -11,9 +11,9 @@ const path = require("path");
 const core = require("../catalog-core.js");
 
 async function main() {
-  const catalogDir = path.resolve(__dirname, "..", "..", "..", "achlocalizer-catalog", "catalog", "v1");
+  const catalogDir = path.resolve(__dirname, "..", "..", "..", "achlocalizer-catalog", "catalog", "v2");
   const indexPath = path.join(catalogDir, "index.json");
-  const translationPath = path.join(catalogDir, "games", "925950", "russian.json");
+  const translationPath = path.join(catalogDir, "teams", "tdot-ru", "games", "925950.json");
   if (!fs.existsSync(indexPath) || !fs.existsSync(translationPath)) {
     console.log("content test skipped: sibling achlocalizer-catalog is not available");
     return;
@@ -25,8 +25,8 @@ async function main() {
   assert.ok(entry);
   assert.strictEqual(await core.sha256Hex(translationText), entry.sha256);
 
-  const testCatalogUrl = "https://catalog.test/v1/index.json";
-  const base = "https://catalog.test/v1/";
+  const testCatalogUrl = "https://catalog.test/v2/index.json";
+  const base = "https://catalog.test/v2/";
   const files = {
     [base + "index.json"]: indexText,
     [base + entry.path]: translationText,

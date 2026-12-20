@@ -3,7 +3,7 @@ local millennium = require("millennium")
 
 require("rpc_functions")
 
-local DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json"
+local DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json"
 local frontend_loaded = false
 
 local function ensure_default(key, value)
@@ -19,6 +19,7 @@ local function snapshot()
     return {
         enabled = millennium.config.get("enabled") == true,
         language = tostring(millennium.config.get("language") or "russian"),
+        defaultProfile = tostring(millennium.config.get("defaultProfile") or ""),
         catalogUrl = tostring(millennium.config.get("catalogUrl") or DEFAULT_CATALOG_URL),
     }
 end
@@ -29,7 +30,7 @@ local function push_config_to_frontend()
     end
     local cfg = snapshot()
     local ok, err = pcall(function()
-        millennium.call_frontend_method("reloadConfig", { cfg.enabled, cfg.language, cfg.catalogUrl })
+        millennium.call_frontend_method("reloadConfig", { cfg.enabled, cfg.language, cfg.catalogUrl, cfg.defaultProfile })
     end)
     if not ok then
         logger:error("Failed to push config to frontend: " .. tostring(err))
@@ -41,6 +42,7 @@ local function on_load()
     -- the plugin settings page (usePluginConfig in the frontend).
     ensure_default("enabled", true)
     ensure_default("language", "russian")
+    ensure_default("defaultProfile", "")
     ensure_default("catalogUrl", DEFAULT_CATALOG_URL)
 
     local ok, err = pcall(function()

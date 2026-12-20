@@ -3,7 +3,7 @@
 import nacl from "tweetnacl";
 
 export const DEFAULT_CATALOG_URL =
-  "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json";
+  "https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json";
 export const CATALOG_FORMAT = "achlocalizer-catalog";
 export const TRANSLATION_FORMAT = "achlocalizer-translation";
 export const CATALOG_PUBLIC_KEY_HEX =
@@ -44,10 +44,23 @@ export function verifyIndexSignature(indexText: string, signatureText: string): 
   }
 }
 
+export interface CatalogProfile {
+  id: string;
+  team: string;
+  language: string;
+  created_at: string;
+  description?: string;
+  license?: string;
+  rules_url?: string;
+  glossary_url?: string;
+}
+
 export interface CatalogEntry {
   app_id: string;
   game?: string;
   language: string;
+  profile_id: string;
+  team?: string;
   version?: string;
   updated_at?: string;
   path: string;
@@ -64,6 +77,7 @@ export interface CatalogIndex {
   format_version: number;
   generated_at?: string;
   base_url?: string;
+  profiles: Record<string, CatalogProfile>;
   entries: CatalogEntry[];
 }
 
@@ -99,7 +113,12 @@ export function validateIndex(data: any): CatalogIndex {
   if (!data || typeof data !== "object" || data.format !== CATALOG_FORMAT) {
     throw new Error("Некорректный формат index.json каталога");
   }
-  if (Number(data.format_version) !== 1 || !Array.isArray(data.entries)) {
+  if (
+    Number(data.format_version) !== 2 ||
+    !Array.isArray(data.entries) ||
+    !data.profiles ||
+    typeof data.profiles !== "object"
+  ) {
     throw new Error("Неподдерживаемая версия каталога");
   }
   return data as CatalogIndex;
@@ -109,11 +128,14 @@ export function validateTranslation(data: any, entry: CatalogEntry): Translation
   if (!data || typeof data !== "object" || data.format !== TRANSLATION_FORMAT) {
     throw new Error("Некорректный формат файла перевода");
   }
-  if (Number(data.format_version) !== 1) {
+  if (Number(data.format_version) !== 2) {
     throw new Error("Неподдерживаемая версия перевода");
   }
   if (String(data.app_id) !== String(entry.app_id)) {
     throw new Error("App ID перевода не совпадает с каталогом");
+  }
+  if (String(data.profile_id || "") !== String(entry.profile_id || "")) {
+    throw new Error("Профиль перевода не совпадает с каталогом");
   }
   if (
     entry.language &&
@@ -177,4 +199,51 @@ export function applySchemaTranslations(schema: SteamSchemaData, map: Translatio
     }
   }
   return schema;
+}
+
+
+export interface CatalogSelectionOptions {
+  appChoice?: string;
+  defaultProfile?: string;
+  installedProfile?: string;
+}
+
+export function listCatalogEntries(index: CatalogIndex, appId: string, language: string): CatalogEntry[] {
+  const wantedId = String(appId);
+  const wantedLang = String(language || "").toLowerCase();
+  const entries = (index.entries || []).filter(
+    (e) => String(e.app_id) === wantedId && String(e.language || "").toLowerCase() === wantedLang
+  );
+  const key = (e: CatalogEntry) => {
+    const p = (index.profiles && index.profiles[e.profile_id]) || ({} as CatalogProfile);
+    return [String(p.created_at || ""), String(p.team || e.team || ""), String(e.profile_id || "")];
+  };
+  entries.sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    for (let i = 0; i < ka.length; i++) {
+      if (ka[i] < kb[i]) return -1;
+      if (ka[i] > kb[i]) return 1;
+    }
+    return 0;
+  });
+  return entries;
+}
+
+/** Precedence: per-game choice -> default team -> installed profile -> first by created_at. */
+export function selectCatalogEntry(
+  index: CatalogIndex,
+  appId: string,
+  language: string,
+  options?: CatalogSelectionOptions
+): CatalogEntry | null {
+  const entries = listCatalogEntries(index, appId, language);
+  if (!entries.length) return null;
+  const opts = options || {};
+  for (const wanted of [opts.appChoice, opts.defaultProfile, opts.installedProfile]) {
+    if (!wanted) continue;
+    const found = entries.find((e) => String(e.profile_id) === String(wanted));
+    if (found) return found;
+  }
+  return entries[0];
 }

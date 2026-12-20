@@ -43,21 +43,27 @@ async function main() {
   // index validation and entry selection
   const index = core.validateIndex({
     format: core.CATALOG_FORMAT,
-    format_version: 1,
+    format_version: 2,
+    profiles: {
+      "alpha-ru": { id: "alpha-ru", team: "Alpha", language: "russian", created_at: "2026-01-01T00:00:00Z" },
+      "beta-ru": { id: "beta-ru", team: "Beta", language: "russian", created_at: "2026-06-01T00:00:00Z" },
+    },
     entries: [
-      { app_id: "925950", language: "russian", version: "1.0.0", updated_at: "2026-01-01", path: "a.json", sha256: "a".repeat(64) },
-      { app_id: "925950", language: "russian", version: "1.1.0", updated_at: "2026-06-01", path: "b.json", sha256: "b".repeat(64) },
-      { app_id: "620", language: "russian", version: "1.0.0", path: "c.json", sha256: "c".repeat(64) },
+      { app_id: "925950", language: "russian", profile_id: "beta-ru", team: "Beta", version: "1.1.0", path: "b.json", sha256: "b".repeat(64) },
+      { app_id: "925950", language: "russian", profile_id: "alpha-ru", team: "Alpha", version: "1.0.0", path: "a.json", sha256: "a".repeat(64) },
+      { app_id: "620", language: "russian", profile_id: "beta-ru", team: "Beta", version: "1.0.0", path: "c.json", sha256: "c".repeat(64) },
     ],
   });
-  assert.strictEqual(core.selectCatalogEntry(index, "925950", "russian").path, "b.json");
+  assert.strictEqual(core.selectCatalogEntry(index, "925950", "russian").path, "a.json");
+  assert.strictEqual(core.selectCatalogEntry(index, "925950", "russian", { defaultProfile: "beta-ru" }).path, "b.json");
+  assert.strictEqual(core.selectCatalogEntry(index, "925950", "russian", { defaultProfile: "beta-ru", appChoice: "alpha-ru" }).path, "a.json");
   assert.strictEqual(core.selectCatalogEntry(index, "925950", "english"), null);
   assert.strictEqual(core.selectCatalogEntry(index, "620", "russian").path, "c.json");
   assert.throws(() => core.validateIndex(null), /формат/);
-  assert.throws(() => core.validateIndex({ format: core.CATALOG_FORMAT, format_version: 2, entries: [] }), /версия/);
+  assert.throws(() => core.validateIndex({ format: core.CATALOG_FORMAT, format_version: 1, entries: [] }), /версия/);
   assert.throws(() => core.validateTranslation({ format: "bad" }), /формат/);
   assert.throws(
-    () => core.validateTranslation({ format: core.TRANSLATION_FORMAT, format_version: 1, app_id: "1", language: "russian", entries: {} }, "2", "russian"),
+    () => core.validateTranslation({ format: core.TRANSLATION_FORMAT, format_version: 2, app_id: "1", language: "russian", profile_id: "alpha-ru", team: "Alpha", entries: {} }, "2", "russian", "alpha-ru"),
     /App ID/
   );
 
@@ -83,9 +89,11 @@ async function main() {
   const translation = core.validateTranslation(
     {
       format: core.TRANSLATION_FORMAT,
-      format_version: 1,
+      format_version: 2,
       app_id: "925950",
       language: "russian",
+      profile_id: "alpha-ru",
+      team: "Alpha",
       entries: {
         FROG_FAN: { title: "Фанат лягушек", description: "Потолкайте лягушек 1000 раз." },
         LOST_AT_SEA: { title: "Lost at sea" }, // same as source => skipped
@@ -93,7 +101,8 @@ async function main() {
       },
     },
     "925950",
-    "russian"
+    "russian",
+    "alpha-ru"
   );
   const built = core.buildReplacementMap(data, translation);
   assert.strictEqual(built.total, 3);

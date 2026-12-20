@@ -5,10 +5,11 @@
   "use strict";
 
   const DEFAULT_CATALOG_URL =
-    "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json";
+    "https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json";
   const DEFAULT_SETTINGS = {
     enabled: true,
     language: "russian",
+    defaultProfile: "",
     catalogUrl: DEFAULT_CATALOG_URL,
     cacheTtlMinutes: 360,
   };
@@ -123,19 +124,22 @@
     if (!data || typeof data !== "object" || data.format !== CATALOG_FORMAT) {
       throw new Error("Некорректный формат index.json каталога");
     }
-    if (data.format_version !== 1 || !Array.isArray(data.entries)) {
+    if (data.format_version !== 2 || !Array.isArray(data.entries) || !data.profiles || typeof data.profiles !== "object") {
       throw new Error("Неподдерживаемая версия каталога");
     }
     return data;
   }
 
-  function validateTranslation(data, expectedAppId, expectedLanguage) {
+  function validateTranslation(data, expectedAppId, expectedLanguage, expectedProfileId) {
     if (!data || typeof data !== "object" || data.format !== TRANSLATION_FORMAT) {
       throw new Error("Некорректный формат файла перевода");
     }
-    if (data.format_version !== 1) throw new Error("Неподдерживаемая версия перевода");
+    if (data.format_version !== 2) throw new Error("Неподдерживаемая версия перевода");
     if (expectedAppId && String(data.app_id) !== String(expectedAppId)) {
       throw new Error("App ID перевода не совпадает с игрой");
+    }
+    if (expectedProfileId && String(data.profile_id || "") !== String(expectedProfileId)) {
+      throw new Error("Профиль перевода не совпадает с каталогом");
     }
     if (
       expectedLanguage &&
@@ -149,19 +153,49 @@
     return data;
   }
 
-  function selectCatalogEntry(index, appId, language) {
+  function profileSortKey(index, entry) {
+    const profileId = String(entry.profile_id || "");
+    const profile = (index.profiles && index.profiles[profileId]) || {};
+    return [
+      String(profile.created_at || ""),
+      String(profile.team || entry.team || ""),
+      profileId,
+    ];
+  }
+
+  function listCatalogEntries(index, appId, language) {
     const wantedId = String(appId);
     const wantedLang = String(language || "").toLowerCase();
-    const entries = index.entries.filter(
+    const entries = (index.entries || []).filter(
       (e) => String(e.app_id) === wantedId && String(e.language).toLowerCase() === wantedLang
     );
-    if (!entries.length) return null;
     entries.sort((a, b) => {
-      const ka = String(a.updated_at || "") + "|" + String(a.version || "");
-      const kb = String(b.updated_at || "") + "|" + String(b.version || "");
-      return ka < kb ? -1 : ka > kb ? 1 : 0;
+      const ka = profileSortKey(index, a);
+      const kb = profileSortKey(index, b);
+      for (let i = 0; i < ka.length; i++) {
+        if (ka[i] < kb[i]) return -1;
+        if (ka[i] > kb[i]) return 1;
+      }
+      return 0;
     });
-    return entries[entries.length - 1];
+    return entries;
+  }
+
+  /**
+   * Pick one profile entry for a game.
+   * Precedence: per-game user choice -> default team -> installed -> first
+   * by profile created_at (oldest profile first).
+   */
+  function selectCatalogEntry(index, appId, language, options) {
+    const entries = listCatalogEntries(index, appId, language);
+    if (!entries.length) return null;
+    const opts = options || {};
+    for (const wanted of [opts.appChoice, opts.defaultProfile, opts.installedProfile]) {
+      if (!wanted) continue;
+      const found = entries.find((e) => String(e.profile_id) === String(wanted));
+      if (found) return found;
+    }
+    return entries[0];
   }
 
   /**
@@ -284,12 +318,26 @@
     return nodes;
   }
 
+  const changedTextNodes = new Set();
+
   function replaceNodeText(node, translated) {
     const original = node.nodeValue;
     const match = original.match(/^(\s*)([\s\S]*?)(\s*)$/);
     if (!match || !translated || translated === match[2]) return false;
+    if (!changedTextNodes.has(node)) {
+      node.__achlocOriginal = original;
+      changedTextNodes.add(node);
+    }
     node.nodeValue = match[1] + translated + match[3];
     return true;
+  }
+
+  function resetAchievementTexts() {
+    for (const node of changedTextNodes) {
+      if (typeof node.__achlocOriginal === "string") node.nodeValue = node.__achlocOriginal;
+      try { delete node.__achlocOriginal; } catch (err) {}
+    }
+    changedTextNodes.clear();
   }
 
   function rowIcons(element) {
@@ -439,6 +487,7 @@
     sha256Hex,
     validateIndex,
     validateTranslation,
+    listCatalogEntries,
     selectCatalogEntry,
     buildReplacementMap,
     applyTranslations,
@@ -446,6 +495,7 @@
     resolveAchievementRow,
     applyAchievementTranslations,
     resetRowBindings,
+    resetAchievementTexts,
     catalogCacheKey,
     translationCacheKey,
   };
