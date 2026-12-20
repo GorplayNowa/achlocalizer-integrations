@@ -363,6 +363,10 @@ export function reloadConfig(enabled: boolean, language: string, catalogUrl: str
 export function translateSteamSchema(appId: string, _language: string, schema: SteamSchemaData): SteamSchemaData {
   if (!config.enabled || !schema) return schema;
   const key = String(appId);
+  if (key && lastSchemaAppId !== key) {
+    lastSchemaAppId = key;
+    setTimeout(() => updatePicker(), 50);
+  }
   const map = mapForEntry(selectEntry(key, config.language));
   if (!map) {
     if (
@@ -386,6 +390,7 @@ let pickerEl: HTMLElement | null = null;
 let pickerKey = "";
 let pickerTimer: ReturnType<typeof setTimeout> | null = null;
 let pickerDiag = "";
+let lastSchemaAppId = "";
 let pickerObserver: MutationObserver | null = null;
 
 function pageAppId(): string {
@@ -395,7 +400,7 @@ function pageAppId(): string {
     let m = href.match(/\/apps\/(\d+)/);
     if (m) return m[1];
     const root = g.document;
-    if (!root) return "";
+    if (!root) return lastSchemaAppId;
     const attr = root.querySelector && root.querySelector("[data-appid]");
     if (attr) {
       const id = attr.getAttribute("data-appid");
@@ -412,11 +417,14 @@ function pageAppId(): string {
       const style = String(el.getAttribute && (el.getAttribute("style") || ""));
       m = style.match(/\/apps\/(\d+)\//);
       if (m) return m[1];
+      const srcset = String(el.getAttribute && (el.getAttribute("srcset") || ""));
+      m = srcset.match(/\/apps\/(\d+)\//);
+      if (m) return m[1];
     }
   } catch (err) {
-    return "";
+    return lastSchemaAppId;
   }
-  return "";
+  return lastSchemaAppId;
 }
 
 function pickerEntries(appId: string): CatalogEntry[] {
@@ -442,18 +450,21 @@ function ensureStyle(doc: Document): void {
 }
 
 function findAchievementsHeading(doc: Document): HTMLElement | null {
-  const pattern = /^(Достижения|Achievements)(\s*[:(].*)?$/i;
+  const isHeading = (value: string) => {
+    const text = value.trim().toLowerCase();
+    return /^(достижения|achievements)(\s*[:(].*)?$/.test(text);
+  };
   const candidates: Element[] = doc.querySelectorAll
     ? Array.from(doc.querySelectorAll("h1,h2,h3,h4,div,span,p"))
     : [];
   let best: HTMLElement | null = null;
   for (const node of candidates) {
     const text = (node.textContent || "").trim();
-    if (!text || text.length > 80 || !pattern.test(text)) continue;
+    if (!text || text.length > 80 || !isHeading(text)) continue;
     let deeper = false;
     for (const child of Array.from(node.children || [])) {
       const childText = (child.textContent || "").trim();
-      if (childText && childText.length <= 80 && pattern.test(childText)) {
+      if (childText && childText.length <= 80 && isHeading(childText)) {
         deeper = true;
         break;
       }
@@ -539,6 +550,10 @@ function renderPicker(): void {
   heading.parentNode.insertBefore(root, heading.nextSibling);
   pickerEl = root;
   pickerKey = key;
+  if (pickerDiag !== "shown:" + appId + ":" + chosen.profile_id) {
+    pickerDiag = "shown:" + appId + ":" + chosen.profile_id;
+    console.info("[AchLocalizer] picker: показан для " + appId + " (" + (chosen.team || chosen.profile_id) + ", вариантов " + entries.length + ")");
+  }
 }
 
 function updatePicker(): void {
