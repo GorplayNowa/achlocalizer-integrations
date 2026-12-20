@@ -63,10 +63,12 @@ let translationsKey = "";
 let cacheSaved = false;
 let reloadScheduled = false;
 let pendingSchemas: Array<{ appId: string; schema: SteamSchemaData }> = [];
+let originalSnapshots: Record<string, Array<{ api_name: string; name: string; description: string }>> = {};
 
 const CACHE_KEY = "achlocalizer.translations.v2";
 const CHOICES_KEY = "achlocalizer.appChoices.v1";
 const RELOAD_GUARD_KEY = "achlocalizer.reloadGuard.v1";
+const ORIGINAL_PROFILE = "__original__";
 const STYLE_ID = "achlocalizer-picker-style";
 
 function errorText(err: any): string {
@@ -173,11 +175,19 @@ function useCachedTranslations(cfg: PluginConfig): boolean {
   return false;
 }
 
+function isOriginalSelected(appId: string): boolean {
+  const choice = appChoices[appId];
+  if (choice === ORIGINAL_PROFILE) return true;
+  if (!choice && config.defaultProfile === ORIGINAL_PROFILE) return true;
+  return false;
+}
+
 function selectEntry(appId: string, language: string): CatalogEntry | null {
   if (!indexData) return null;
+  if (isOriginalSelected(appId)) return null;
   return selectCatalogEntry(indexData, appId, language, {
     appChoice: appChoices[appId],
-    defaultProfile: config.defaultProfile,
+    defaultProfile: config.defaultProfile === ORIGINAL_PROFILE ? "" : config.defaultProfile,
     installedProfile: installedProfiles[appId],
   });
 }
@@ -367,6 +377,30 @@ export function translateSteamSchema(appId: string, _language: string, schema: S
     lastSchemaAppId = key;
     setTimeout(() => updatePicker(), 50);
   }
+  if (key && schema && Array.isArray(schema.groups)) {
+    if (!originalSnapshots[key]) {
+      const snap: Array<{ api_name: string; name: string; description: string }> = [];
+      for (const group of schema.groups || []) {
+        for (const ach of (group && group.achievements) || []) {
+          if (!ach || !ach.api_name) continue;
+          snap.push({ api_name: String(ach.api_name), name: String(ach.name || ""), description: String(ach.description || "") });
+        }
+      }
+      if (snap.length) originalSnapshots[key] = snap;
+    }
+    const saved = originalSnapshots[key] || [];
+    const byApi = new Map(saved.map((x) => [x.api_name, x]));
+    for (const group of schema.groups || []) {
+      for (const ach of (group && group.achievements) || []) {
+        if (!ach || !ach.api_name) continue;
+        const orig = byApi.get(String(ach.api_name));
+        if (!orig) continue;
+        if (typeof ach.name === "string") ach.name = orig.name;
+        if (typeof ach.description === "string") ach.description = orig.description;
+      }
+    }
+  }
+  if (isOriginalSelected(key)) return schema;
   const map = mapForEntry(selectEntry(key, config.language));
   if (!map) {
     if (
@@ -392,6 +426,7 @@ export function translateSteamSchema(appId: string, _language: string, schema: S
 // ----------------------------------------------------------------------
 
 let pickerEl: HTMLElement | null = null;
+let pickerMenuEl: HTMLElement | null = null;
 let pickerKey = "";
 let pickerTimer: ReturnType<typeof setTimeout> | null = null;
 let pickerDiag = "";
@@ -453,7 +488,7 @@ function ensureStyle(doc: Document): void {
 .achloc-picker{position:relative;display:inline-flex;align-items:center;margin-left:8px;font:inherit;color:inherit;vertical-align:middle;z-index:5;line-height:1.2}
 .achloc-picker-btn{display:inline-flex;align-items:center;box-sizing:border-box;font:inherit;font-size:inherit;color:inherit;cursor:pointer;padding:2px 8px;min-height:20px;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;line-height:1.2;white-space:nowrap}
 .achloc-picker-btn:hover,.achloc-picker-btn:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent);outline:none}
-.achloc-picker-menu{position:absolute;top:100%;left:0;margin-top:4px;min-width:140px;padding:4px 0;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:var(--achloc-menu-bg,var(--gpBackground-color,var(--dp-color-background,#1f232b)));color:inherit;box-shadow:var(--achloc-menu-shadow,0 4px 16px rgba(0,0,0,.35));z-index:9999;display:none}
+.achloc-picker-menu{position:fixed;min-width:140px;padding:4px 0;border-radius:4px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:var(--achloc-menu-bg,var(--gpBackground-color,var(--dp-color-background,#1f232b)));color:inherit;box-shadow:var(--achloc-menu-shadow,0 4px 16px rgba(0,0,0,.35));z-index:9999;display:none}
 .achloc-picker-menu.open{display:block}
 .achloc-picker-item{display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;padding:4px 12px;cursor:pointer;white-space:nowrap;border:0;background:transparent;text-align:left}
 .achloc-picker-item:hover,.achloc-picker-item:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent);outline:none}
@@ -542,8 +577,80 @@ function findAchievementsHeading(doc: Document): HTMLElement | null {
 
 function removePicker(): void {
   if (pickerEl && pickerEl.parentNode) pickerEl.parentNode.removeChild(pickerEl);
+  if (pickerMenuEl && pickerMenuEl.parentNode) pickerMenuEl.parentNode.removeChild(pickerMenuEl);
   pickerEl = null;
+  pickerMenuEl = null;
   pickerKey = "";
+}
+
+function applySelectionToDom(appId: string): void {
+  const doc = mainDoc;
+  const snap = originalSnapshots[appId];
+  if (!doc || !snap) return;
+  const chosen = selectEntry(appId, config.language);
+  const map = chosen ? mapForEntry(chosen) : null;
+  const sourcesToTarget = new Map<string, string>();
+  const conflicts = new Set<string>();
+  const addMapping = (sources: string[], target: string) => {
+    for (const source of sources) {
+      const text = (source || "").trim();
+      if (!text || text === target.trim()) continue;
+      if (sourcesToTarget.has(text) && sourcesToTarget.get(text) !== target) conflicts.add(text);
+      else sourcesToTarget.set(text, target);
+    }
+  };
+  const allProfiles = translations[appId] || {};
+  for (const item of snap) {
+    const entry = map ? map[item.api_name] : null;
+    const desiredTitle = entry && typeof entry.title === "string" && entry.title.trim() ? entry.title : item.name;
+    const desiredDesc = entry && typeof entry.description === "string" && entry.description.trim() ? entry.description : item.description;
+    const nameSources = [item.name];
+    const descSources = [item.description];
+    for (const pid of Object.keys(allProfiles)) {
+      const e = (allProfiles[pid] || {})[item.api_name];
+      if (e && typeof e.title === "string") nameSources.push(e.title);
+      if (e && typeof e.description === "string") descSources.push(e.description);
+    }
+    addMapping(nameSources, desiredTitle);
+    addMapping(descSources, desiredDesc);
+  }
+  for (const c of conflicts) sourcesToTarget.delete(c);
+  try {
+    const body = doc.body;
+    if (!body) return;
+    const walker = doc.createTreeWalker(body, 4);
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const parent = node.parentElement;
+      if (!parent) continue;
+      const tag = parent.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEXTAREA") continue;
+      if (pickerEl && pickerEl.contains(parent)) continue;
+      const raw = node.nodeValue || "";
+      const match = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
+      if (!match) continue;
+      const target = sourcesToTarget.get(match[2].trim());
+      if (target) node.nodeValue = match[1] + target + match[3];
+      else {
+        const core = match[2];
+        if (core !== core.trim()) {
+          const t2 = sourcesToTarget.get(core.trim());
+          if (t2) node.nodeValue = match[1] + t2 + match[3];
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[AchLocalizer] applySelectionToDom failed", err);
+  }
+}
+
+function selectProfile(appId: string, profileId: string): void {
+  appChoices[appId] = profileId;
+  saveChoices();
+  console.info("[AchLocalizer] выбран перевод " + appId + ": " + profileId);
+  applySelectionToDom(appId);
+  removePicker();
+  renderPicker();
 }
 
 function renderPicker(): void {
@@ -560,11 +667,8 @@ function renderPicker(): void {
     return;
   }
   const chosen = selectEntry(appId, config.language);
-  if (!chosen) {
-    removePicker();
-    return;
-  }
-  const key = appId + "|" + chosen.profile_id + "|" + entries.map((e) => e.profile_id + ":" + (e.team || "")).join(",");
+  const chosenId = chosen ? String(chosen.profile_id) : ORIGINAL_PROFILE;
+  const key = appId + "|" + chosenId + "|" + entries.map((e) => e.profile_id + ":" + (e.team || "")).join(",");
   if (pickerEl && pickerEl.isConnected && pickerKey === key) return;
   const heading = findAchievementsHeading(doc);
   if (!heading || !heading.parentNode) {
@@ -589,42 +693,67 @@ function renderPicker(): void {
   const button = doc.createElement("button");
   button.type = "button";
   button.className = "achloc-picker-btn";
-  button.textContent = (chosen.team || chosen.profile_id) + " ▾";
+  button.textContent = (chosen ? (chosen.team || chosen.profile_id) : "Оригинал") + " ▾";
   const menu = doc.createElement("span");
   menu.className = "achloc-picker-menu";
+  {
+    const originalItem = doc.createElement("button");
+    originalItem.type = "button";
+    originalItem.className = "achloc-picker-item";
+    originalItem.setAttribute("role", "menuitemradio");
+    originalItem.setAttribute("aria-checked", String(chosenId === ORIGINAL_PROFILE));
+    originalItem.textContent = "Оригинал";
+    originalItem.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      menu.classList.remove("open");
+      if (chosenId === ORIGINAL_PROFILE) return;
+      selectProfile(appId, ORIGINAL_PROFILE);
+    });
+    menu.appendChild(originalItem);
+  }
   for (const entry of entries) {
     const item = doc.createElement("button");
     item.type = "button";
     item.className = "achloc-picker-item";
     item.setAttribute("role", "menuitemradio");
-    item.setAttribute("aria-checked", String(entry.profile_id === chosen.profile_id));
+    item.setAttribute("aria-checked", String(entry.profile_id === chosenId));
     item.textContent = entry.team || entry.profile_id;
     item.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
       menu.classList.remove("open");
-      if (entry.profile_id === chosen.profile_id) return;
-      appChoices[appId] = String(entry.profile_id);
-      saveChoices();
-      console.info("[AchLocalizer] выбран перевод " + appId + ": " + entry.profile_id);
-      // Apply on the next page open; do not reload the Steam UI (reloading steamloopback blanks the UI).
+      if (entry.profile_id === chosenId) return;
+      selectProfile(appId, String(entry.profile_id));
     });
     menu.appendChild(item);
   }
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    menu.classList.toggle("open");
+    const willOpen = !menu.classList.contains("open");
+    menu.classList.remove("open");
+    if (willOpen) {
+      const rect = button.getBoundingClientRect();
+      menu.style.left = Math.max(8, Math.round(rect.left)) + "px";
+      menu.style.top = Math.round(rect.bottom + 4) + "px";
+      menu.classList.add("open");
+    }
   });
-  doc.addEventListener("click", () => menu.classList.remove("open"));
+  const closeOnOutside = (event: Event) => {
+    if (menu.contains(event.target as Node) || button.contains(event.target as Node)) return;
+    menu.classList.remove("open");
+  };
+  doc.addEventListener("click", closeOnOutside);
   root.appendChild(button);
-  root.appendChild(menu);
   heading.parentNode.insertBefore(root, heading.nextSibling);
+  doc.body.appendChild(menu);
+  pickerMenuEl = menu;
   pickerEl = root;
   pickerKey = key;
-  if (pickerDiag !== "shown:" + appId + ":" + chosen.profile_id) {
-    pickerDiag = "shown:" + appId + ":" + chosen.profile_id;
-    console.info("[AchLocalizer] picker: показан для " + appId + " (" + (chosen.team || chosen.profile_id) + ", вариантов " + entries.length + ")");
+  if (pickerDiag !== "shown:" + appId + ":" + chosenId) {
+    pickerDiag = "shown:" + appId + ":" + chosenId;
+    console.info("[AchLocalizer] picker: показан для " + appId + " (" + (chosen ? (chosen.team || chosen.profile_id) : "Оригинал") + ", вариантов " + entries.length + ")");
   }
 }
 
@@ -747,6 +876,7 @@ function SettingsContent() {
       >
         <select value={currentDefault} onChange={(event) => setDefaultProfile(event.target.value)} style={{ minWidth: "220px" }}>
           <option value="">Авто (первый в списке)</option>
+          <option value="__original__">Оригинал (без перевода)</option>
           {languageProfiles.map((id) => (
             <option key={id} value={id}>
               {(profiles[id] && profiles[id].team) || id}
