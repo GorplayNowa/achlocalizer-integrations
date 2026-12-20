@@ -489,20 +489,46 @@ function findAchievementsHeading(doc: Document): HTMLElement | null {
       blockLen = text.length;
     }
   }
+  const exactHeading = (value: string) => {
+    const text = value.replace(/\s+/g, " ").trim().toLowerCase();
+    return text === "достижения" || text === "achievements";
+  };
+  const headingCandidates: HTMLElement[] = [];
+  for (const node of all) {
+    if (!visible(node)) continue;
+    const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+    if (!text || text.length > 40 || !exactHeading(text)) continue;
+    const hasChild = Array.from(node.children || []).some((c) => exactHeading(c.textContent || ""));
+    if (!hasChild) headingCandidates.push(node as HTMLElement);
+  }
   if (block) {
-    let scope: Element | null = block;
-    for (let depth = 0; depth < 4 && scope; depth++) {
-      const inScope = Array.from(scope.querySelectorAll("*"));
-      for (const node of inScope) {
-        if (!visible(node)) continue;
-        const text = (node.textContent || "").replace(/\s+/g, " ").trim();
-        if (!text || text.length > 80 || !isHeading(text)) continue;
-        const hasChild = Array.from(node.children || []).some((c) => isHeading((c.textContent || "").trim()));
-        if (!hasChild) return node as HTMLElement;
+    const blockTop = block.getBoundingClientRect().top;
+    let above: HTMLElement | null = null;
+    let aboveTop = -Infinity;
+    for (const node of headingCandidates) {
+      const rect = node.getBoundingClientRect();
+      if (rect.top <= blockTop + 8 && rect.top > aboveTop) {
+        above = node;
+        aboveTop = rect.top;
       }
-      scope = scope.parentElement;
     }
+    if (above) return above;
+    let inside: HTMLElement | null = null;
+    let insideTop = Number.POSITIVE_INFINITY;
+    for (const node of headingCandidates) {
+      if (!block.contains(node)) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.top < insideTop) {
+        inside = node;
+        insideTop = rect.top;
+      }
+    }
+    if (inside) return inside;
     return block as HTMLElement;
+  }
+  if (headingCandidates.length) {
+    headingCandidates.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    return headingCandidates[0];
   }
   for (const node of all) {
     if (!visible(node)) continue;
@@ -577,14 +603,11 @@ function renderPicker(): void {
       event.preventDefault();
       event.stopPropagation();
       menu.classList.remove("open");
+      if (entry.profile_id === chosen.profile_id) return;
       appChoices[appId] = String(entry.profile_id);
       saveChoices();
       console.info("[AchLocalizer] выбран перевод " + appId + ": " + entry.profile_id);
-      try {
-        const win = doc.defaultView;
-        if (win && win.location && typeof win.location.reload === "function") { win.location.reload(); return; }
-      } catch (err) {}
-      scheduleUiRefresh(true);
+      // Apply on the next page open; do not reload the Steam UI (reloading steamloopback blanks the UI).
     });
     menu.appendChild(item);
   }
