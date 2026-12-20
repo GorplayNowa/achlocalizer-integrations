@@ -4,6 +4,15 @@ local millennium = require("millennium")
 require("rpc_functions")
 
 local DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json"
+local OLD_DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json"
+
+local function migrate_catalog_url(value)
+    local url = tostring(value or "")
+    if url == "" or url == OLD_DEFAULT_CATALOG_URL then
+        return DEFAULT_CATALOG_URL
+    end
+    return url
+end
 local frontend_loaded = false
 
 local function ensure_default(key, value)
@@ -20,7 +29,7 @@ local function snapshot()
         enabled = millennium.config.get("enabled") == true,
         language = tostring(millennium.config.get("language") or "russian"),
         defaultProfile = tostring(millennium.config.get("defaultProfile") or ""),
-        catalogUrl = tostring(millennium.config.get("catalogUrl") or DEFAULT_CATALOG_URL),
+        catalogUrl = migrate_catalog_url(millennium.config.get("catalogUrl")),
     }
 end
 
@@ -44,6 +53,9 @@ local function on_load()
     ensure_default("language", "russian")
     ensure_default("defaultProfile", "")
     ensure_default("catalogUrl", DEFAULT_CATALOG_URL)
+    if migrate_catalog_url(millennium.config.get("catalogUrl")) ~= tostring(millennium.config.get("catalogUrl") or "") then
+        millennium.config.set("catalogUrl", DEFAULT_CATALOG_URL)
+    end
 
     local ok, err = pcall(function()
         millennium.config.on_change(function(key, value)

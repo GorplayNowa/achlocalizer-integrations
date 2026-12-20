@@ -4,6 +4,7 @@ local http = require("http")
 local cjson = require("json")
 
 local DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json"
+local OLD_DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json"
 
 local function config_value(key)
     local value = millennium.config.get(key)
@@ -17,6 +18,9 @@ local function config_value(key)
         elseif key == "catalogUrl" then
             value = DEFAULT_CATALOG_URL
         end
+    end
+    if key == "catalogUrl" and (value == nil or tostring(value) == "" or tostring(value) == OLD_DEFAULT_CATALOG_URL) then
+        return DEFAULT_CATALOG_URL
     end
     return value
 end

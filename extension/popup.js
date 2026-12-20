@@ -4,6 +4,7 @@
 
   const api = globalThis.browser ?? globalThis.chrome;
   const DEFAULT_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json";
+  const OLD_DEFAULT_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json";
   const ALLOWED_BY_MANIFEST = new Set([
     "https://gorplaynowa.github.io",
     "https://cdn.jsdelivr.net",
@@ -57,6 +58,12 @@
       .filter((k) => k.startsWith("achloc_index:"))
       .sort((a, b) => ((all[b] && all[b].fetchedAt) || 0) - ((all[a] && all[a].fetchedAt) || 0))[0];
     fillProfiles(settings, latestKey && all[latestKey] ? all[latestKey].data : null);
+    let migrated = false;
+    if (!settings.catalogUrl || settings.catalogUrl === OLD_DEFAULT_URL) {
+      settings.catalogUrl = DEFAULT_URL;
+      migrated = true;
+    }
+    if (migrated) await api.storage.local.set({ achloc_settings: settings });
     enabled.checked = Boolean(settings.enabled);
     language.value = settings.language;
     catalogUrl.value = settings.catalogUrl;

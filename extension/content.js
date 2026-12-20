@@ -28,7 +28,15 @@
   async function loadSettings() {
     const stored = await api.storage.local.get({ achloc_settings: null, achloc_app_choices: null });
     appChoices = stored.achloc_app_choices || {};
-    return Object.assign({}, core.DEFAULT_SETTINGS, stored.achloc_settings || {});
+    const settings = Object.assign({}, core.DEFAULT_SETTINGS, stored.achloc_settings || {});
+    const oldDefault = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json";
+    if (!settings.catalogUrl || settings.catalogUrl === oldDefault) {
+      settings.catalogUrl = core.DEFAULT_SETTINGS.catalogUrl;
+      try {
+        await api.storage.local.set({ achloc_settings: Object.assign({}, stored.achloc_settings || {}, { catalogUrl: settings.catalogUrl }) });
+      } catch (err) {}
+    }
+    return settings;
   }
 
   function currentAppId() {
